@@ -31,7 +31,9 @@ local future_ghost = {}
 local HOOK_SET = "__tbBetterGhostFuture"
 local JOINT_COUNT = 20
 local BODY_COUNT = 21
-local MAX_DRAWN_PLAYERS = 2
+-- Shapes for two fighters are always made, so a two-fighter game makes them in the order it always did; a room
+-- with three or four fighters gets shapes for each of them
+local MIN_DRAWN_PLAYERS = 2
 local STATIC_FLAG = 8
 
 -- A little bigger than the real parts so the two don't flicker through each other
@@ -375,7 +377,7 @@ local function update_player_shapes(player)
 end
 
 local function on_match_begin()
-	for player = 0, MAX_DRAWN_PLAYERS - 1 do
+	for player = 0, math.max(get_world_state().num_players, MIN_DRAWN_PLAYERS) - 1 do
 		update_player_shapes(player)
 	end
 	-- The fighters' shapes first, then the objects', in the order they've always been made (and drawn)
@@ -432,8 +434,10 @@ end
 ---@param get_object_colour fun(object_id: integer): Color
 function future_ghost.draw_at_frame(frame, player_colours, get_object_colour)
 	local cache = get_cache_at(frame)
-	for player = 0, math.min(get_world_state().num_players, MAX_DRAWN_PLAYERS) - 1 do
-		draw_player(player, cache[player + 1], player_colours[player])
+	for player = 0, get_world_state().num_players - 1 do
+		if player_shapes[player] ~= nil and cache[player + 1] ~= nil then
+			draw_player(player, cache[player + 1], player_colours[player])
+		end
 	end
 	draw_environment(cache.envs, get_object_colour)
 end
