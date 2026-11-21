@@ -1011,6 +1011,12 @@ function QueueList.Destroy()
 	QueueList.ResetCache()
 end
 
+---Top of the list: under the fight HUD, which has two fighter blocks a side when there are more than two fighters
+---@return number
+function QueueListInternal.getListTop()
+	return get_world_state().num_players > 2 and 300 or 150
+end
+
 function QueueList.ReloadMainView()
 	if (QueueList.MainElement ~= nil) then
 		QueueList.MainElement:kill()
@@ -1020,10 +1026,12 @@ function QueueList.ReloadMainView()
 	local x, y, w, h = get_window_safe_size()
 	local x = math.max(x, WIN_W - w - x)
 	local listWidth = 400
+	local listTop = QueueListInternal.getListTop()
+	QueueList.ListTop = listTop
 	QueueList.MainElement = UIElement:new({
 		globalid = QueueList.Globalid,
-		pos = { WIN_W - listWidth - x, 150 },
-		size = { listWidth, y + h - 350 }
+		pos = { WIN_W - listWidth - x, listTop },
+		size = { listWidth, y + h - 200 - listTop }
 	})
 	local toReload, topBar, botBar, listingView, listingHolder = TBMenu:prepareScrollableList(QueueList.MainElement, 1, 1, 8, { 0, 0, 0, 0 })
 
@@ -1110,6 +1118,10 @@ function QueueListInternal.getNameColor(playerInfo)
 		return { 0.67, 0.11, 0.11, 1 } -- Tori, TB_MENU_DEFAULT_BG_COLOR
 	elseif (not playerInfo.spectator and playerInfo.id == 1) then
 		return { 0.242, 0.626, 1, 1 } -- Uke, TB_MENU_DEFAULT_BLUE
+	elseif (not playerInfo.spectator and playerInfo.id < get_world_state().num_players) then
+		-- Fighters 3 and 4 of a free-for-all, in their default fight colours (boreal, magenta4)
+		local color = get_color_rgba(playerInfo.id == 2 and COLORS.BOREAL or COLORS.MAGENTA4)
+		return { color[1], color[2], color[3], 1 }
 	end
 	return { 0, 0, 0, 1 }
 end
@@ -1288,7 +1300,7 @@ function QueueList.Reload(reinit)
 		---This is the first launch or we are in a new room, reset cache
 		QueueList.ResetCache()
 		QueueList.ReloadMainView()
-	elseif (QueueList.MainElement == nil or reinit == true) then
+	elseif (QueueList.MainElement == nil or reinit == true or QueueList.ListTop ~= QueueListInternal.getListTop()) then
 		QueueList.ReloadMainView()
 	end
 	QueueList.Cache.Room = roomInfo
@@ -1374,6 +1386,10 @@ function QueueList.UpdateVisibility()
 	if (QueueList.LastHudOption ~= hud) then
 		QueueList.LastHudOption = hud
 		QueueList.Reload()
+	elseif (QueueList.MainElement ~= nil and UIElement.WorldState ~= nil and
+			QueueList.ListTop ~= (UIElement.WorldState.num_players > 2 and 300 or 150)) then
+		-- the number of fighters can change after the hooks that rebuild the list have run
+		QueueList.Reload(true)
 	end
 end
 
