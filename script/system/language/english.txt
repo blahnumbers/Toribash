@@ -891,6 +891,7 @@ EVENTSLIVEEVENTS	Live events
 EVENTSENDEDEVENTS	Ended events
 EVENTSPLAYAGAIN	Play again
 GAMERULESRESTARTGAME	Start New Game
+GAMERULESNUMPLAYERSHINT	Players on older game versions can't play in a room for more than 2
 SETTINGSHIGHDPI	High DPI Mode
 SETTINGSJOINTFLASH	Joint state change flash
 ERRORINSUFFICIENTFUNDS	Error: insufficient funds

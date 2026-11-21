@@ -51,6 +51,8 @@ GAMERULES_SECTION_MISC = 7
 ---@field gameValue string Internal value for Toribash API
 ---@field options GameruleOption[]
 ---@field onSet function Custom function to execute when setting gamerule value
+---@field hint string|nil Short explanation shown when the rule's name is hovered
+---@field getValue function|nil Returns the value to show instead of `get_gamerule(name)`
 
 ---@class GameruleCreateProperties : GameruleBase
 ---@field depends string|string[] Gamerule name or names that gamerule should depend on
@@ -81,6 +83,8 @@ function Gamerule.New(g)
 		allowNegative = g.allowNegative,
 		allowDecimal = g.allowDecimal,
 		dependsAll = g.dependsAll,
+		hint = g.hint,
+		getValue = g.getValue,
 		value = nil
 	}
 	if (g.onSetValue) then
@@ -212,15 +216,70 @@ end
 ---`game_type` of a multiplayer game in the world state
 local GAMERULES_GAME_TYPE_MULTIPLAYER = 1
 
+---How many fighters the room takes, and whether the server said so. Servers that can host more than two fighters
+---tell their room's size; on others (and until it is known) this is the running game's number of fighters
+---@return integer
+---@return boolean
+function Gamerules.getRoomSize()
+	if (get_room_size ~= nil) then
+		local ok, size = pcall(get_room_size)
+		if (ok and tonumber(size)) then
+			return tonumber(size), true
+		end
+	end
+	return get_world_state().num_players, false
+end
+
+---Whether the local player may change the room's rules
+---@return boolean
+function Gamerules.isRoomOp()
+	local myId = get_current_netid()
+	for _, list in pairs({ { get = get_bout_info, all = get_bouts() }, { get = get_spectator_info, all = get_spectators() } }) do
+		for i, _ in pairs(list.all or {}) do
+			local info = list.get(i - 1)
+			if (info ~= nil and info.netid == myId) then
+				return info.op == true or info.admin == true
+			end
+		end
+	end
+	return false
+end
+
+---Online the room sets the number of fighters. Its operator may change it here (the server checks the room may
+---take more than two); for everyone else rooms for more than two show it read only, two-fighter rooms don't show it
+---@return GameruleCreateProperties|nil
+function Gamerules.getRoomSizeRule()
+	if (get_world_state().game_type ~= GAMERULES_GAME_TYPE_MULTIPLAYER) then
+		return nil
+	end
+	local size, serverKnowsSize = Gamerules.getRoomSize()
+	local hint = TB_MENU_LOCALIZED.GAMERULESNUMPLAYERSHINT or "Players on older game versions can't play in a room for more than 2"
+	-- Only servers that tell the room's size can change it: older ones would ignore the setting
+	if (serverKnowsSize and Gamerules.isRoomOp()) then
+		return { name = "numplayers", title = "Num Players", type = GAMERULE_ENUM,
+			options = {
+				{ value = 2, title = "Two Players" },
+				{ value = 3, title = "Three Players" },
+				{ value = 4, title = "Four Players" }
+			},
+			getValue = function() return tostring(size) end,
+			hint = hint
+		}
+	end
+	return { name = "numplayers", title = "Num Players", type = GAMERULE_STRING, readonly = true,
+		getValue = function() return tostring(size) end,
+		hidden = size <= 2,
+		hint = hint
+	}
+end
+
 ---Returns the list of Gamerules
 ---@return Gamerule[]
 function Gamerules.getRules()
 	---@type GameruleCreateProperties[]
 	local rulesList = {
 		{ name = "mod", title = "Mod name", type = GAMERULE_STRING, readonly = true },
-		-- Online the room sets the number of fighters: rooms with more than two show it, read only
-		(get_world_state().game_type == GAMERULES_GAME_TYPE_MULTIPLAYER and get_world_state().num_players > 2) and
-		{ name = "numplayers", title = "Num Players", type = GAMERULE_STRING, readonly = true } or
+		Gamerules.getRoomSizeRule() or
 		{ name = "numplayers", title = "Num Players", type = GAMERULE_ENUM,
 			options = {
 				{ value = 1, title = "One Player" },
@@ -359,7 +418,7 @@ function Gamerules.getRules()
 		elseif (v.type == GAMERULE_SLIDER) then
 			gameRule:setSliderSettings(unpack(v.slider))
 		end
-		local grValue = get_gamerule(v.name)
+		local grValue = v.getValue and v.getValue() or get_gamerule(v.name)
 		if (v.name == "mod") then
 			grValue = grValue:find("%.tbm$") and grValue or (grValue .. ".tbm")
 			grValue = grValue:gsub("^.*[%/%\\]", '')
@@ -753,6 +812,9 @@ function Gamerules.showGamerule(v, listingHolder, elementHeight, listElements, s
 		end
 	end
 	grName:addAdaptedText(true, v.title, nil, nil, nil, LEFTMID, xShift > 0 and 0.75 or 0.9)
+	if (v.hint) then
+		TBMenu:displayPopup(grName:addChild({ interactive = true }), v.hint)
+	end
 	return prevInput
 end
 
