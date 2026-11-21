@@ -209,6 +209,9 @@ function Gamerules.parseEngageValue(val)
 	return returnVal
 end
 
+---`game_type` of a multiplayer game in the world state
+local GAMERULES_GAME_TYPE_MULTIPLAYER = 1
+
 ---Returns the list of Gamerules
 ---@return Gamerule[]
 function Gamerules.getRules()
@@ -216,7 +219,7 @@ function Gamerules.getRules()
 	local rulesList = {
 		{ name = "mod", title = "Mod name", type = GAMERULE_STRING, readonly = true },
 		-- Online the room sets the number of fighters: rooms with more than two show it, read only
-		(get_world_state().game_type == 1 and get_world_state().num_players > 2) and
+		(get_world_state().game_type == GAMERULES_GAME_TYPE_MULTIPLAYER and get_world_state().num_players > 2) and
 		{ name = "numplayers", title = "Num Players", type = GAMERULE_STRING, readonly = true } or
 		{ name = "numplayers", title = "Num Players", type = GAMERULE_ENUM,
 			options = {

@@ -1012,9 +1012,14 @@ function QueueList.Destroy()
 end
 
 ---Top of the list: under the fight HUD, which has two fighter blocks a side when there are more than two fighters
+QueueListInternal.ListTopTwoFighters = 150
+QueueListInternal.ListTopMoreFighters = 300
+---How often (in frames) the list checks whether the number of fighters changed after it was built
+QueueListInternal.FighterCheckFrames = 30
+
 ---@return number
 function QueueListInternal.getListTop()
-	return get_world_state().num_players > 2 and 300 or 150
+	return get_world_state().num_players > 2 and QueueListInternal.ListTopMoreFighters or QueueListInternal.ListTopTwoFighters
 end
 
 function QueueList.ReloadMainView()
@@ -1032,7 +1037,7 @@ function QueueList.ReloadMainView()
 	QueueList.MainElement = UIElement:new({
 		globalid = QueueList.Globalid,
 		pos = { WIN_W - listWidth - x, listTop },
-		size = { listWidth, y + h - 200 - listTop }
+		size = { listWidth, y + h - 350 - (listTop - QueueListInternal.ListTopTwoFighters) }
 	})
 	local toReload, topBar, botBar, listingView, listingHolder = TBMenu:prepareScrollableList(QueueList.MainElement, 1, 1, 8, { 0, 0, 0, 0 })
 
@@ -1394,7 +1399,7 @@ function QueueList.UpdateVisibility()
 	elseif (QueueList.MainElement ~= nil) then
 		-- the number of fighters can change after the hooks that rebuild the list have run: look twice a second
 		QueueListInternal.topCheckFrames = (QueueListInternal.topCheckFrames or 0) + 1
-		if (QueueListInternal.topCheckFrames >= 30) then
+		if (QueueListInternal.topCheckFrames >= QueueListInternal.FighterCheckFrames) then
 			QueueListInternal.topCheckFrames = 0
 			if (QueueList.ListFighters ~= get_world_state().num_players) then
 				QueueList.Reload()
