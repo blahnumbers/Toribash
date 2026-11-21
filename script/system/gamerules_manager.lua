@@ -232,11 +232,14 @@ end
 ---Whether the local player may change the room's rules
 ---@return boolean
 function Gamerules.isRoomOp()
+	-- Net ids can repeat on servers without a database: the name tells the local player apart
 	local myId = get_current_netid()
+	local ok, master = pcall(get_master)
+	local myNick = ok and master and master.master and master.master.nick and string.lower(master.master.nick) or nil
 	for _, list in pairs({ { get = get_bout_info, all = get_bouts() }, { get = get_spectator_info, all = get_spectators() } }) do
 		for i, _ in pairs(list.all or {}) do
 			local info = list.get(i - 1)
-			if (info ~= nil and info.netid == myId) then
+			if (info ~= nil and info.netid == myId and (myNick == nil or (string.lower(info.nick or ""):gsub("^[%[%(%{].-[%]%)%}]", "")) == myNick)) then
 				return info.op == true or info.admin == true
 			end
 		end
