@@ -1110,6 +1110,10 @@ function QueueListInternal.getNameColor(playerInfo)
 		return { 0.67, 0.11, 0.11, 1 } -- Tori, TB_MENU_DEFAULT_BG_COLOR
 	elseif (not playerInfo.spectator and playerInfo.id == 1) then
 		return { 0.242, 0.626, 1, 1 } -- Uke, TB_MENU_DEFAULT_BLUE
+	elseif (not playerInfo.spectator and playerInfo.id < get_world_state().num_players) then
+		-- Fighters 3 and 4 of a free-for-all, in their default fight colours (boreal, magenta4)
+		local color = get_color_rgba(playerInfo.id == 2 and COLORS.BOREAL or COLORS.MAGENTA4)
+		return { color[1], color[2], color[3], 1 }
 	end
 	return { 0, 0, 0, 1 }
 end
