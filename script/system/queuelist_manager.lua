@@ -1011,6 +1011,12 @@ function QueueList.Destroy()
 	QueueList.ResetCache()
 end
 
+---Top of the list: under the fight HUD, which has two fighter blocks a side when there are more than two fighters
+---@return number
+function QueueListInternal.getListTop()
+	return get_world_state().num_players > 2 and 300 or 150
+end
+
 function QueueList.ReloadMainView()
 	if (QueueList.MainElement ~= nil) then
 		QueueList.MainElement:kill()
@@ -1020,10 +1026,12 @@ function QueueList.ReloadMainView()
 	local x, y, w, h = get_window_safe_size()
 	local x = math.max(x, WIN_W - w - x)
 	local listWidth = 400
+	local listTop = QueueListInternal.getListTop()
+	QueueList.ListTop = listTop
 	QueueList.MainElement = UIElement:new({
 		globalid = QueueList.Globalid,
-		pos = { WIN_W - listWidth - x, 150 },
-		size = { listWidth, y + h - 350 }
+		pos = { WIN_W - listWidth - x, listTop },
+		size = { listWidth, y + h - 200 - listTop }
 	})
 	local toReload, topBar, botBar, listingView, listingHolder = TBMenu:prepareScrollableList(QueueList.MainElement, 1, 1, 8, { 0, 0, 0, 0 })
 
@@ -1292,7 +1300,7 @@ function QueueList.Reload(reinit)
 		---This is the first launch or we are in a new room, reset cache
 		QueueList.ResetCache()
 		QueueList.ReloadMainView()
-	elseif (QueueList.MainElement == nil or reinit == true) then
+	elseif (QueueList.MainElement == nil or reinit == true or QueueList.ListTop ~= QueueListInternal.getListTop()) then
 		QueueList.ReloadMainView()
 	end
 	QueueList.Cache.Room = roomInfo
