@@ -1300,7 +1300,11 @@ function QueueList.Reload(reinit)
 		---This is the first launch or we are in a new room, reset cache
 		QueueList.ResetCache()
 		QueueList.ReloadMainView()
-	elseif (QueueList.MainElement == nil or reinit == true or QueueList.ListTop ~= QueueListInternal.getListTop()) then
+	elseif (QueueList.ListTop ~= QueueListInternal.getListTop()) then
+		---The list moves under or back from the fight HUD of a game with more than two fighters: rebuild every row
+		QueueList.ResetCache()
+		QueueList.ReloadMainView()
+	elseif (QueueList.MainElement == nil or reinit == true) then
 		QueueList.ReloadMainView()
 	end
 	QueueList.Cache.Room = roomInfo
@@ -1392,7 +1396,7 @@ function QueueList.UpdateVisibility()
 		if (QueueListInternal.topCheckFrames >= 30) then
 			QueueListInternal.topCheckFrames = 0
 			if (QueueList.ListTop ~= QueueListInternal.getListTop()) then
-				QueueList.Reload(true)
+				QueueList.Reload()
 			end
 		end
 	end
