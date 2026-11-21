@@ -1386,10 +1386,15 @@ function QueueList.UpdateVisibility()
 	if (QueueList.LastHudOption ~= hud) then
 		QueueList.LastHudOption = hud
 		QueueList.Reload()
-	elseif (QueueList.MainElement ~= nil and UIElement.WorldState ~= nil and
-			QueueList.ListTop ~= (UIElement.WorldState.num_players > 2 and 300 or 150)) then
-		-- the number of fighters can change after the hooks that rebuild the list have run
-		QueueList.Reload(true)
+	elseif (QueueList.MainElement ~= nil) then
+		-- the number of fighters can change after the hooks that rebuild the list have run: look twice a second
+		QueueListInternal.topCheckFrames = (QueueListInternal.topCheckFrames or 0) + 1
+		if (QueueListInternal.topCheckFrames >= 30) then
+			QueueListInternal.topCheckFrames = 0
+			if (QueueList.ListTop ~= QueueListInternal.getListTop()) then
+				QueueList.Reload(true)
+			end
+		end
 	end
 end
 
