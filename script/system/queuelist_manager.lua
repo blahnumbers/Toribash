@@ -1028,6 +1028,7 @@ function QueueList.ReloadMainView()
 	local listWidth = 400
 	local listTop = QueueListInternal.getListTop()
 	QueueList.ListTop = listTop
+	QueueList.ListFighters = get_world_state().num_players
 	QueueList.MainElement = UIElement:new({
 		globalid = QueueList.Globalid,
 		pos = { WIN_W - listWidth - x, listTop },
@@ -1300,8 +1301,8 @@ function QueueList.Reload(reinit)
 		---This is the first launch or we are in a new room, reset cache
 		QueueList.ResetCache()
 		QueueList.ReloadMainView()
-	elseif (QueueList.ListTop ~= QueueListInternal.getListTop()) then
-		---The list moves under or back from the fight HUD of a game with more than two fighters: rebuild every row
+	elseif (QueueList.ListFighters ~= get_world_state().num_players) then
+		---The number of fighters changed: the list may move under or back from the fight HUD and rows change colour
 		QueueList.ResetCache()
 		QueueList.ReloadMainView()
 	elseif (QueueList.MainElement == nil or reinit == true) then
@@ -1395,7 +1396,7 @@ function QueueList.UpdateVisibility()
 		QueueListInternal.topCheckFrames = (QueueListInternal.topCheckFrames or 0) + 1
 		if (QueueListInternal.topCheckFrames >= 30) then
 			QueueListInternal.topCheckFrames = 0
-			if (QueueList.ListTop ~= QueueListInternal.getListTop()) then
+			if (QueueList.ListFighters ~= get_world_state().num_players) then
 				QueueList.Reload()
 			end
 		end
