@@ -1203,7 +1203,7 @@ function QueueList.AddPlayer(id, playerInfo, bouts, spectator)
 		clickThrough = true,
 		hoverThrough = true
 	})
-	playerInfo.button.bgColor[4] = spectator and 0.5 or 0.9
+	playerInfo.button.bgColor[4] = (spectator or playerInfo.out) and 0.5 or 0.9
 	playerInfo.button.hoverColor = table.clone(playerInfo.button.bgColor)
 	playerInfo.button.hoverColor[4] = playerInfo.button.hoverColor[4] + 0.1
 	playerInfo.button.pressedColor = table.clone(playerInfo.button.hoverColor)
@@ -1216,6 +1216,10 @@ function QueueList.AddPlayer(id, playerInfo, bouts, spectator)
 	end
 	if (playerInfo.multiclient) then
 		playerInfoStatus = playerInfoStatus .. "[MC]"
+	end
+	-- out of a running game of three or four: dulled like a spectator, with a tag
+	if (playerInfo.out) then
+		playerInfoStatus = playerInfoStatus .. "(out)"
 	end
 	if (playerInfoStatus:len() > 0) then
 		playerDisplayName = playerDisplayName .. " ^08" .. playerInfoStatus
@@ -1289,7 +1293,7 @@ function QueueListInternal.InfoChanged(playerInfo, cachedData)
 					playerInfo.perms_bitfield ~= cachedData.perms_bitfield or
 					playerInfo.afk ~= cachedData.afk or
 					playerInfo.muted ~= cachedData.muted or
-					playerInfo.multiclient ~= cachedData.multiclient
+					playerInfo.multiclient ~= cachedData.multiclient or playerInfo.out ~= cachedData.out
 	return changed
 end
 
@@ -1391,6 +1395,24 @@ function QueueList.Init()
 end
 
 ---Destroys or reloads QueueList based on current `hud` option value
+---True when a fighter of a running game of three or four went out (or back in) since his row was built
+function QueueListInternal.OutChanged()
+	local numPlayers = get_world_state().num_players
+	local numBouts = #get_bouts()
+	if (numPlayers <= 2) then
+		return false
+	end
+	for i, cached in pairs(QueueList.Cache.Players.Bouts) do
+		if (i <= numPlayers and i <= numBouts) then
+			local bout = get_bout_info(i - 1)
+			if (bout ~= nil and (bout.out == true) ~= (cached.out == true)) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 function QueueList.UpdateVisibility()
 	local hud = tonumber(get_option("hud")) or 0
 	if (QueueList.LastHudOption ~= hud) then
@@ -1401,7 +1423,7 @@ function QueueList.UpdateVisibility()
 		QueueListInternal.topCheckFrames = (QueueListInternal.topCheckFrames or 0) + 1
 		if (QueueListInternal.topCheckFrames >= QueueListInternal.FighterCheckFrames) then
 			QueueListInternal.topCheckFrames = 0
-			if (QueueList.ListFighters ~= get_world_state().num_players) then
+			if (QueueList.ListFighters ~= get_world_state().num_players or QueueListInternal.OutChanged()) then
 				QueueList.Reload()
 			end
 		end
