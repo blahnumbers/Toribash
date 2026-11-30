@@ -845,6 +845,9 @@ function Replays:findReplays(str, rplTable, searchResults)
 				end
 			end
 		end
+		if (ReplaysInternal.SearchPause) then
+			ReplaysInternal.SearchPause()
+		end
 	end
 	if (#searchStrings > 1) then
 		local cleanedFolder = {}
@@ -871,12 +874,71 @@ function Replays:findReplays(str, rplTable, searchResults)
 					if (match) then
 						table.insert(cleanedFolder, replay)
 					end
+					if (ReplaysInternal.SearchPause) then
+						ReplaysInternal.SearchPause()
+					end
 				end
 				searchResults[j] = cleanedFolder
 			end
 		end
 	end
 	return searchResults
+end
+
+---Runs `Replays:findReplays()` a part at a time: matching thousands of replays at once held up a frame. The first
+---part runs before this returns, so a search that fits in it calls `onDone` right away as before; the rest runs one
+---part per frame on an element added to `holder`, and killing that element (or `holder`) stops the search
+---@param holder UIElement
+---@param str string|string[]
+---@param rplTable ReplayDirectory
+---@param onDone fun(results: ReplaySearchResults)
+---@return UIElement|nil #Element running the rest of the search, nil when it is already done
+function ReplaysInternal.FindReplaysOverFrames(holder, str, rplTable, onDone)
+	local maxDelay = ReplaysInternal.FrameBudget()
+	local search = coroutine.create(function() return Replays:findReplays(str, rplTable) end)
+	local partStart, matched = 0, 0
+	local function pause()
+		matched = matched + 1
+		if (matched % 16 == 0 and os.clock_real() - partStart > maxDelay) then
+			coroutine.yield()
+		end
+	end
+	---Returns the results once the search has finished
+	local function runPart()
+		partStart = os.clock_real()
+		ReplaysInternal.SearchPause = pause
+		local ok, results = coroutine.resume(search)
+		ReplaysInternal.SearchPause = nil
+		if (not ok) then
+			error(results, 0)
+		end
+		if (coroutine.status(search) == "dead") then
+			return results
+		end
+		return nil
+	end
+
+	local results = runPart()
+	if (results) then
+		onDone(results)
+		return nil
+	end
+	local runner = holder:addChild({})
+	runner:addCustomDisplay(true, function()
+			if (runner.destroyed) then
+				return
+			end
+			local status, results = pcall(runPart)
+			if (not status or results) then
+				runner:kill()
+			end
+			if (not status) then
+				error(results, 0)
+			elseif (results) then
+				onDone(results)
+			end
+		end)
+	return runner
 end
 
 ---@param viewElement UIElement
@@ -913,84 +975,145 @@ function Replays:showSearchList(viewElement, replayInfo, toReload, replays)
 			table.insert(replayQueue, replay)
 		end
 	end
-	local totalIdx = 0
-	for section, replayList in pairs(replays) do
-		if (#replayList > 0) then
-			local sectionName = listingHolder:addChild({
-				pos = { 10, #listElements * elementHeight },
-				size = { listingHolder.size.w - 20, elementHeight }
-			})
-			table.insert(listElements, sectionName)
-			local sectionStr = TB_MENU_LOCALIZED.REPLAYSMATCHBY .. " " .. section
-			if (section == "hiddentags") then
-				sectionStr = "hidden tags"
-			end
-			sectionName:addAdaptedText(true, sectionStr, nil, nil, nil, LEFTMID)
-			for i, replay in pairs(replayList) do
-				totalIdx = totalIdx + 1
-				local thisIdx = totalIdx
-				local replayElementHolder = listingHolder:addChild({
-					pos = { 0, #listElements * elementHeight },
+
+	-- Thousands of results made the same freeze as a big folder (see Replays:showList()): a header or replay row is
+	-- made the first time the list shows it, the scroll code only needs each place's size and its show() / hide()
+	local function refreshPosition(element)
+		-- A row made right after a scroll must not take the list's position from before it
+		if (element.parent) then
+			refreshPosition(element.parent)
+			element:updateChildPos()
+		end
+	end
+	local function buildSectionRow(sectionName, section)
+		local sectionStr = TB_MENU_LOCALIZED.REPLAYSMATCHBY .. " " .. section
+		if (section == "hiddentags") then
+			sectionStr = "hidden tags"
+		end
+		sectionName:addAdaptedText(true, sectionStr, nil, nil, nil, LEFTMID)
+	end
+	local function buildReplayRow(replayElementHolder, replay, thisIdx, selected)
+		local replayElement = replayElementHolder:addChild({
+			pos = { 6, 2 },
+			size = { replayElementHolder.size.w - 6, replayElementHolder.size.h - 4 },
+			interactive = true,
+			clickThrough = true,
+			hoverThrough = true,
+			bgColor = TB_MENU_DEFAULT_DARKER_COLOR,
+			hoverColor = TB_MENU_DEFAULT_DARKEST_COLOR,
+			pressedColor = TB_MENU_DEFAULT_LIGHTER_COLOR,
+			shapeType = ROUNDED,
+			rounded = 3
+		})
+		if (selected) then
+			ReplaysInternal.SelectedReplay.element = replayElement
+			ReplaysInternal.SelectedReplay.defaultColor = table.clone(replayElement.bgColor)
+		end
+		replayElement:addMouseHandlers(nil, function()
+				if (ReplaysInternal.SelectedReplay.element == replayElement and ReplaysInternal.SelectedReplay.time + 0.5 > os.clock_real()) then
+					Replays:playReplay(replay, replayQueue, thisIdx)
+					return
+				end
+				ReplaysInternal.SelectedReplay.time = os.clock_real()
+				---@diagnostic disable-next-line: assign-type-mismatch
+				ReplaysInternal.SelectedReplay.element.bgColor = table.clone(ReplaysInternal.SelectedReplay.defaultColor)
+				ReplaysInternal.SelectedReplay.element = replayElement
+				ReplaysInternal.SelectedReplay.defaultColor = table.clone(replayElement.bgColor)
+				Replays:showReplayInfo(replayInfo, replayQueue, thisIdx)
+			end)
+
+		local replayName = replayElement:addChild({
+			pos = { 10, 0 },
+			size = { replayElement.size.w / 2 - 20, replayElement.size.h }
+		})
+		replayName:addAdaptedText(replay.name, nil, nil, FONTS.LMEDIUM, LEFTMID, 0.65)
+		local replayNameSeparator = replayElement:addChild({
+			pos = { replayName.shift.x + replayName.size.w, replayElement.size.h / 4 },
+			size = { 1, replayElement.size.h / 2 },
+			bgColor = TB_MENU_DEFAULT_LIGHTEST_COLOR
+		})
+		local replayAuthor = replayElement:addChild({
+			pos = { replayNameSeparator.shift.x, 0 },
+			size = { replayElement.size.w / 6, replayElement.size.h }
+		})
+		local replayAuthorStr = replay.author == "autosave" and TB_MENU_LOCALIZED.REPLAYSAUTHORAUTOSAVE or TB_MENU_LOCALIZED.REPLAYSAUTHORBY .. " " .. replay.author
+		replayAuthor:addAdaptedText(replayAuthorStr, nil, nil, FONTS.LMEDIUM, nil, 0.65)
+		local replayAuthorSeparator = replayElement:addChild({
+			pos = { replayAuthor.shift.x + replayAuthor.size.w, replayElement.size.h / 4 },
+			size = { 1, replayElement.size.h / 2 },
+			bgColor = TB_MENU_DEFAULT_LIGHTEST_COLOR
+		})
+		local replayMod = replayElement:addChild({
+			pos = { replayAuthorSeparator.shift.x, 0 },
+			size = { replayElement.size.w - replayAuthorSeparator.shift.x, replayElement.size.h }
+		})
+		replayMod:addAdaptedText(replay.mod, nil, nil, FONTS.LMEDIUM, nil, 0.65)
+	end
+
+	local function makeRow(row)
+		if (row.element == nil) then
+			refreshPosition(listingHolder)
+			if (row.replay) then
+				row.element = listingHolder:addChild({
+					pos = { 0, (row.position - 1) * elementHeight },
 					size = { listingHolder.size.w, elementHeight }
 				})
-				table.insert(listElements, replayElementHolder)
-				local replayElement = replayElementHolder:addChild({
-					pos = { 6, 2 },
-					size = { replayElementHolder.size.w - 6, replayElementHolder.size.h - 4 },
-					interactive = true,
-					clickThrough = true,
-					hoverThrough = true,
-					bgColor = TB_MENU_DEFAULT_DARKER_COLOR,
-					hoverColor = TB_MENU_DEFAULT_DARKEST_COLOR,
-					pressedColor = TB_MENU_DEFAULT_LIGHTER_COLOR,
-					shapeType = ROUNDED,
-					rounded = 3
+				buildReplayRow(row.element, row.replay, row.index, row.selected)
+			else
+				row.element = listingHolder:addChild({
+					pos = { 10, (row.position - 1) * elementHeight },
+					size = { listingHolder.size.w - 20, elementHeight }
 				})
-				if (ReplaysInternal.SelectedReplay.replay and ReplaysInternal.SelectedReplay.replay.filename == replay.filename or i == 1) then
-					ReplaysInternal.SelectedReplay.element = replayElement
-					ReplaysInternal.SelectedReplay.defaultColor = table.clone(replayElement.bgColor)
-				end
-				replayElement:addMouseHandlers(nil, function()
-						if (ReplaysInternal.SelectedReplay.element == replayElement and ReplaysInternal.SelectedReplay.time + 0.5 > os.clock_real()) then
-							Replays:playReplay(replay, replayQueue, thisIdx)
-							return
-						end
-						ReplaysInternal.SelectedReplay.time = os.clock_real()
-						---@diagnostic disable-next-line: assign-type-mismatch
-						ReplaysInternal.SelectedReplay.element.bgColor = table.clone(ReplaysInternal.SelectedReplay.defaultColor)
-						ReplaysInternal.SelectedReplay.element = replayElement
-						ReplaysInternal.SelectedReplay.defaultColor = table.clone(replayElement.bgColor)
-						Replays:showReplayInfo(replayInfo, replayQueue, thisIdx)
-					end)
-
-				local replayName = replayElement:addChild({
-					pos = { 10, 0 },
-					size = { replayElement.size.w / 2 - 20, replayElement.size.h }
-				})
-				replayName:addAdaptedText(replay.name, nil, nil, FONTS.LMEDIUM, LEFTMID, 0.65)
-				local replayNameSeparator = replayElement:addChild({
-					pos = { replayName.shift.x + replayName.size.w, replayElement.size.h / 4 },
-					size = { 1, replayElement.size.h / 2 },
-					bgColor = TB_MENU_DEFAULT_LIGHTEST_COLOR
-				})
-				local replayAuthor = replayElement:addChild({
-					pos = { replayNameSeparator.shift.x, 0 },
-					size = { replayElement.size.w / 6, replayElement.size.h }
-				})
-				local replayAuthorStr = replay.author == "autosave" and TB_MENU_LOCALIZED.REPLAYSAUTHORAUTOSAVE or TB_MENU_LOCALIZED.REPLAYSAUTHORBY .. " " .. replay.author
-				replayAuthor:addAdaptedText(replayAuthorStr, nil, nil, FONTS.LMEDIUM, nil, 0.65)
-				local replayAuthorSeparator = replayElement:addChild({
-					pos = { replayAuthor.shift.x + replayAuthor.size.w, replayElement.size.h / 4 },
-					size = { 1, replayElement.size.h / 2 },
-					bgColor = TB_MENU_DEFAULT_LIGHTEST_COLOR
-				})
-				local replayMod = replayElement:addChild({
-					pos = { replayAuthorSeparator.shift.x, 0 },
-					size = { replayElement.size.w - replayAuthorSeparator.shift.x, replayElement.size.h }
-				})
-				replayMod:addAdaptedText(replay.mod, nil, nil, FONTS.LMEDIUM, nil, 0.65)
+				buildSectionRow(row.element, row.section)
 			end
 		end
+		return row.element
+	end
+	local rowMeta = { __index = {
+		show = function(row, forceReload)
+			if (listingHolder.destroyed) then
+				return false
+			end
+			return makeRow(row):show(forceReload)
+		end,
+		hide = function(row, noreload)
+			if (row.element) then
+				row.element:hide(noreload)
+			end
+		end
+	} }
+	local replaySize = { w = listingHolder.size.w, h = elementHeight }
+	local sectionSize = { w = listingHolder.size.w - 20, h = elementHeight }
+
+	-- The row that ends up selected: the last one that is the selected replay's or first in its section
+	local selectedIdx = nil
+	local totalIdx = 0
+	for _, replayList in pairs(replays) do
+		for i, replay in pairs(replayList) do
+			totalIdx = totalIdx + 1
+			if (ReplaysInternal.SelectedReplay.replay and ReplaysInternal.SelectedReplay.replay.filename == replay.filename or i == 1) then
+				selectedIdx = totalIdx
+			end
+		end
+	end
+	local selectedRow = nil
+	totalIdx = 0
+	for section, replayList in pairs(replays) do
+		if (#replayList > 0) then
+			table.insert(listElements, setmetatable({ size = sectionSize, position = #listElements + 1, section = section }, rowMeta))
+			for _, replay in pairs(replayList) do
+				totalIdx = totalIdx + 1
+				local row = setmetatable({ size = replaySize, position = #listElements + 1, index = totalIdx, replay = replay, selected = totalIdx == selectedIdx }, rowMeta)
+				table.insert(listElements, row)
+				if (row.selected) then
+					selectedRow = row
+				end
+			end
+		end
+	end
+	-- A click on a result clears the selected row's color, so that row is made now
+	if (selectedRow) then
+		makeRow(selectedRow)
 	end
 
 	for _, v in pairs(listElements) do
@@ -1169,6 +1292,18 @@ function Replays:showList(viewElement, replayInfo, level, doSearch)
 			end)
 	end
 
+	-- A search over thousands of replays runs over several frames (the list stays as it is until it ends); a new
+	-- search or anything that rebuilds the list stops the one still running
+	local searchRunner = nil
+	local function search(str)
+		if (searchRunner and not searchRunner.destroyed) then
+			searchRunner:kill()
+		end
+		searchRunner = ReplaysInternal.FindReplaysOverFrames(listingView, str, rplTable, function(results)
+				searchRunner = nil
+				Replays:showSearchList(listingView, replayInfo, toReload, results)
+			end)
+	end
 	local searchInputField = TBMenu:spawnSearchBar(TB_MENU_REPLAYS_SEARCH, TB_MENU_LOCALIZED.SEARCHNOTE)
 	local searchFunction = function()
 		if (searchInputField.textfieldstr[1] == "") then
@@ -1176,7 +1311,7 @@ function Replays:showList(viewElement, replayInfo, level, doSearch)
 			Replays:showList(viewElement, replayInfo, level)
 		else
 			TB_MENU_REPLAYS_SEARCH = searchInputField.textfieldstr[1]
-			Replays:showSearchList(listingView, replayInfo, toReload, Replays:findReplays(searchInputField.textfieldstr, rplTable))
+			search(searchInputField.textfieldstr)
 		end
 		searchInputField.btnDown()
 		searchInputField.btnUp()
@@ -1184,7 +1319,7 @@ function Replays:showList(viewElement, replayInfo, level, doSearch)
 	searchInputField:addEnterAction(searchFunction)
 
 	if (doSearch) then
-		Replays:showSearchList(listingView, replayInfo, toReload, Replays:findReplays(TB_MENU_REPLAYS_SEARCH, rplTable))
+		search(TB_MENU_REPLAYS_SEARCH)
 		return
 	end
 
