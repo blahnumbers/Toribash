@@ -328,14 +328,14 @@ function Tooltip.GetColorRows(player, body, joint)
 		add(L.TOOLTIPCOLORITEM or "3D item", bodyColors.item)
 	end
 	if (bodyColors.grab_item) then
-		add(L.TOOLTIPCOLORGRABITEM or "3D item (grabbing)", bodyColors.grab_item)
+		add(L.TOOLTIPCOLORGRABITEM or "3D item", bodyColors.grab_item)
 	end
 	if (colors and (body == 11 or body == 12)) then
 		add(L.TOOLTIPCOLORGRIP or "Grip", colors.grip)
 	end
 	local trail = TRAIL_BODIES[body]
 	if (trail and colors and colors.trails and (colors.trails[trail] or 0) > 0) then
-		add(L.TOOLTIPCOLORTRAIL or "Trail", colors.trails[trail])
+		add(L.TOOLTIPCOLORTRAIL or "Motion trail", colors.trails[trail])
 	end
 
 	if (body == 0) then
@@ -350,9 +350,9 @@ function Tooltip.GetColorRows(player, body, joint)
 		local extras = {
 			{ "blood", "blood_color", L.TOOLTIPCOLORBLOOD or "Blood" },
 			{ "ghost", "ghost_color", L.TOOLTIPCOLORGHOST or "Ghost" },
-			{ "impact", "impact_color", L.TOOLTIPCOLORIMPACT or "Impact" },
+			{ "impact", "impact_color", L.TOOLTIPCOLORIMPACT or "DQ" },
 			{ "timer", nil, L.TOOLTIPCOLORTIMER or "Timer" },
-			{ "text", "text_color", L.TOOLTIPCOLORTEXT or "Text" },
+			{ "text", "text_color", L.TOOLTIPCOLORTEXT or "User text" },
 			{ "emote", nil, L.TOOLTIPCOLOREMOTE or "Emote" }
 		}
 		for _, extra in ipairs(extras) do

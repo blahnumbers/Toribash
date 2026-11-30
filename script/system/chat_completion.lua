@@ -61,7 +61,7 @@ local KEY_ESCAPE = 27
 local PERMISSION_REFRESH = 1
 local AUTH_LEVELS = { halfop = 1, op = 2, admin = 3 }
 ---The engine's help text for server commands it has no usage line for
-local PRIVILEGED_HELP = "Requires room permissions"
+local PRIVILEGED_HELP = "Requires operator permissions"
 local SERVER_HELP = "Server command"
 ---Placeholders older executables list among the commands (GET, POST and ECHO are protocol words), and the
 ---engine's server commands that game servers don't have

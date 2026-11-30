@@ -383,7 +383,7 @@ function Settings:getSettingsData(id)
 			},
 			{
 				name = TB_MENU_LOCALIZED.SETTINGSFPSCAP or "FPS cap",
-				hint = TB_MENU_LOCALIZED.SETTINGSFPSCAPHINT or "The most frames drawn per second. Doesn't change game speed",
+				hint = TB_MENU_LOCALIZED.SETTINGSFPSCAPHINT or "Maximum frames per second",
 				type = DROPDOWN,
 				selectedAction = function()
 						local cap = Settings.Stored.fpscap and Settings.Stored.fpscap.value or get_option("fpscap")
@@ -1100,7 +1100,7 @@ function Settings:getSettingsData(id)
 					{
 						-- bleed's Better Ghost (system/betterghost.lua), also switched with Q in a match
 						name = TB_MENU_LOCALIZED.SETTINGSBETTERGHOST or "Better Ghost",
-						hint = TB_MENU_LOCALIZED.SETTINGSBETTERGHOSTHINT or "Shows where each fighter ends up at the end of the turn. Press Q in a match to show or hide it",
+						hint = TB_MENU_LOCALIZED.SETTINGSBETTERGHOSTHINT or "Shows where each player ends up at the end of the turn. Press Q to toggle",
 						type = TOGGLE,
 						systemname = "betterghost",
 						val = { Settings.GetGhostOption("betterghost") },
@@ -1172,7 +1172,7 @@ function Settings:getSettingsData(id)
 					},
 					{
 						-- Still holds the turn end pose. Moving follows the classic ghost until the turn end
-						name = TB_MENU_LOCALIZED.SETTINGSGHOSTMOVEMENT or "Better Ghost: movement",
+						name = TB_MENU_LOCALIZED.SETTINGSGHOSTMOVEMENT or "Better Ghost: movement type",
 						type = DROPDOWN,
 						systemname = "ghostmovement",
 						selectedAction = function()
@@ -1180,7 +1180,7 @@ function Settings:getSettingsData(id)
 							end,
 						dropdown = {
 							{
-								text = TB_MENU_LOCALIZED.SETTINGSGHOSTMOVEMENT0 or "Still",
+								text = TB_MENU_LOCALIZED.SETTINGSGHOSTMOVEMENT0 or "Stationary",
 								action = function()
 										Settings.Stored.ghostmovement = { value = 0 }
 										Settings:settingsApplyActivate()
@@ -1201,7 +1201,7 @@ function Settings:getSettingsData(id)
 					{
 						-- Every ghost; an end of turn ghost that holds still has nothing to fade
 						name = TB_MENU_LOCALIZED.SETTINGSGHOSTFADE or "Fade out",
-						hint = TB_MENU_LOCALIZED.SETTINGSGHOSTFADEHINT or "Ghosts fade out as they near the end of the ghost",
+						hint = TB_MENU_LOCALIZED.SETTINGSGHOSTFADEHINT or "Ghosts fade out as they near their end",
 						type = TOGGLE,
 						systemname = "ghostfade",
 						val = { Settings.GetGhostOption("ghostfade") },
@@ -1441,7 +1441,7 @@ function Settings:getSettingsData(id)
 					},
 					{
 						-- The chat before 5.78's desktop chat (no tabs skin, emoji or scrolling); older clients lack the option
-						name = TB_MENU_LOCALIZED.SETTINGSLEGACYCHAT or "Legacy chat",
+						name = TB_MENU_LOCALIZED.SETTINGSLEGACYCHAT or "Use legacy chat",
 						type = TOGGLE,
 						systemname = "legacychat",
 						val = { get_option("legacychat") or 0 },
@@ -1450,7 +1450,7 @@ function Settings:getSettingsData(id)
 					{
 						-- Readability (5.78): a box behind the chat lines, both chats; older clients lack the option
 						name = TB_MENU_LOCALIZED.SETTINGSCHATBACKGROUND or "Chat background",
-						hint = TB_MENU_LOCALIZED.SETTINGSCHATBACKGROUNDHINT or "A box behind the chat to make it easier to read. 0 turns it off",
+						hint = TB_MENU_LOCALIZED.SETTINGSCHATBACKGROUNDHINT or "A box behind the chat to improve visibility",
 						type = SLIDER,
 						maxValue = 100,
 						systemname = "chatbackground",
@@ -1459,7 +1459,7 @@ function Settings:getSettingsData(id)
 					},
 					{
 						name = TB_MENU_LOCALIZED.SETTINGSCHATBACKGROUNDCOLOR or "Chat background color",
-						hint = TB_MENU_LOCALIZED.SETTINGSCHATBACKGROUNDCOLORHINT or "Automatic is white behind dark text and black behind light text",
+						hint = TB_MENU_LOCALIZED.SETTINGSCHATBACKGROUNDCOLORHINT or "Automatic is white when behind dark text, and black when behind light text",
 						type = DROPDOWN,
 						systemname = "chatbackgroundcolor",
 						selectedAction = function()
@@ -1472,7 +1472,7 @@ function Settings:getSettingsData(id)
 					},
 					{
 						name = TB_MENU_LOCALIZED.SETTINGSCHATTEXTCOLOR or "Chat text color",
-						hint = TB_MENU_LOCALIZED.SETTINGSCHATCOLORHINT or "Default keeps the colors set by the server and your shader",
+						hint = TB_MENU_LOCALIZED.SETTINGSCHATCOLORHINT or "Default keeps the colors set by the server or shader",
 						type = DROPDOWN,
 						systemname = "chattextcolor",
 						selectedAction = function()
@@ -1485,7 +1485,7 @@ function Settings:getSettingsData(id)
 					},
 					{
 						name = TB_MENU_LOCALIZED.SETTINGSCHATNAMECOLOR or "Player name color",
-						hint = TB_MENU_LOCALIZED.SETTINGSCHATCOLORHINT or "Default keeps the colors set by the server and your shader",
+						hint = TB_MENU_LOCALIZED.SETTINGSCHATCOLORHINT or "Default keeps the colors set by the server or shader",
 						type = DROPDOWN,
 						systemname = "chatnamecolor",
 						selectedAction = function()
@@ -1531,7 +1531,7 @@ function Settings:getSettingsData(id)
 					{
 						-- Accessibility (5.78): names the colors under the mouse, see system/tooltip_manager.lua
 						name = TB_MENU_LOCALIZED.SETTINGSCOLORNAMES or "Show color names on hover",
-						hint = TB_MENU_LOCALIZED.SETTINGSCOLORNAMESHINT or "Hover over a fighter's joint or body part to see the names of the colors worn there. The head also lists hair, blood, ghost and other colors",
+						hint = TB_MENU_LOCALIZED.SETTINGSCOLORNAMESHINT or "Hover over a fighter's joint or body part to check worn colors",
 						type = TOGGLE,
 						systemname = "colornames",
 						val = { Settings.GetGhostOption("colornames") },

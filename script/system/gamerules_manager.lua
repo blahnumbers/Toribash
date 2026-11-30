@@ -255,7 +255,7 @@ function Gamerules.getRoomSizeRule()
 		return nil
 	end
 	local size, serverKnowsSize = Gamerules.getRoomSize()
-	local hint = TB_MENU_LOCALIZED.GAMERULESNUMPLAYERSHINT or "Players on older game versions can't play in a room for more than 2"
+	local hint = TB_MENU_LOCALIZED.GAMERULESNUMPLAYERSHINT or "Players on older game versions can't play in 3/4-player rooms"
 	-- Only a game that knows the room's size offers to change it
 	if (serverKnowsSize and Gamerules.isRoomOp()) then
 		return { name = "numplayers", title = "Num Players", type = GAMERULE_ENUM,
