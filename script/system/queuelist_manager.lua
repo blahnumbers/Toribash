@@ -1011,16 +1011,8 @@ function QueueList.Destroy()
 	QueueList.ResetCache()
 end
 
----Top of the list: under the fight HUD, which has two fighter blocks a side when there are more than two fighters
-QueueListInternal.ListTopTwoFighters = 150
-QueueListInternal.ListTopMoreFighters = 300
 ---How often (in frames) the list checks whether the number of fighters changed after it was built
 QueueListInternal.FighterCheckFrames = 30
-
----@return number
-function QueueListInternal.getListTop()
-	return get_world_state().num_players > 2 and QueueListInternal.ListTopMoreFighters or QueueListInternal.ListTopTwoFighters
-end
 
 function QueueList.ReloadMainView()
 	if (QueueList.MainElement ~= nil) then
@@ -1031,13 +1023,11 @@ function QueueList.ReloadMainView()
 	local x, y, w, h = get_window_safe_size()
 	local x = math.max(x, WIN_W - w - x)
 	local listWidth = 400
-	local listTop = QueueListInternal.getListTop()
-	QueueList.ListTop = listTop
 	QueueList.ListFighters = get_world_state().num_players
 	QueueList.MainElement = UIElement:new({
 		globalid = QueueList.Globalid,
-		pos = { WIN_W - listWidth - x, listTop },
-		size = { listWidth, y + h - 350 - (listTop - QueueListInternal.ListTopTwoFighters) }
+		pos = { WIN_W - listWidth - x, 150 },
+		size = { listWidth, y + h - 350 }
 	})
 	local toReload, topBar, botBar, listingView, listingHolder = TBMenu:prepareScrollableList(QueueList.MainElement, 1, 1, 8, { 0, 0, 0, 0 })
 
@@ -1311,7 +1301,7 @@ function QueueList.Reload(reinit)
 		QueueList.ResetCache()
 		QueueList.ReloadMainView()
 	elseif (QueueList.ListFighters ~= get_world_state().num_players) then
-		---The number of fighters changed: the list may move under or back from the fight HUD and rows change colour
+		---The number of fighters changed: rows change colour
 		QueueList.ResetCache()
 		QueueList.ReloadMainView()
 	elseif (QueueList.MainElement == nil or reinit == true) then
