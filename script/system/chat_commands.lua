@@ -128,7 +128,7 @@ return {
 	},
 	{
 		cmd = "decapprize",
-		info = "/decapprize ^47amount %125- add TC to current decap prize",
+		info = "/decapprize ^47amount %125- add TC to the decapitation prize",
 		regex = "^(/%w+) ?(%d*).*",
 		replacement = "/decapprize %2",
 		requireOnline = true
@@ -204,7 +204,7 @@ return {
 	},
 	{
 		cmd = "clanvip del",
-		info = "/clanvip del ^47clan %125- remove clan from room's vip list",
+		info = "/clanvip del ^47clan %125- remove a clan from room's VIP list",
 		regex = "^(/%w+) ?[del]* ?(.*)",
 		typeCommandRegex = "^/(%w+ ?%w*).*",
 		replacement = "/clanvip del %2",

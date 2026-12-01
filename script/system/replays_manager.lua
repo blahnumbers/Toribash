@@ -80,6 +80,7 @@ end
 ---@field ServerTempName string
 ---@field SaveTempName string
 ---@field EventTempPrefix string
+---@field CacheFile ReplayCacheFileState
 local ReplaysInternal = {
 	ReplayVoteAction = 101,
 	SelectedReplay = { element = nil, defaultColor = nil, time = 0, replay = nil },
@@ -89,8 +90,69 @@ local ReplaysInternal = {
 	MaxFolderLevels = 4,
 	ServerTempName = "--onlinereplaytempfile",
 	SaveTempName = "--localreplaytempfile",
-	EventTempPrefix = "--eventtmp"
+	EventTempPrefix = "--eventtmp",
+	CacheFile = { entries = nil, size = nil, dirty = false, pending = {} }
 }
+
+---What replaycache.dat held after the last full scan, so the menu can open again without reading it back
+---@class ReplayCacheFileState
+---@field entries table<string, ReplayInfo>|nil Replays by cache name, as parsing the file would give them
+---@field size integer|nil File size when the last full scan finished: nil while a scan runs or after it stopped early
+---@field dirty boolean Set when anything else writes the file
+---@field pending table<string, ReplayInfo> Lines the running scan has added to the file, read back
+---@field broken boolean|nil One of those lines could not be read back
+
+---Time a menu task may spend in one frame: half of a drawn frame. The framerate option no longer says how fast
+---frames are drawn: use the FPS cap, or the reference frame rate when uncapped
+---@return number
+function ReplaysInternal.FrameBudget()
+	local fpsCap = tonumber(get_option("fpscap")) or tonumber(get_option("framerate")) or 30
+	return 1 / math.max(30, fpsCap > 0 and fpsCap or UIElement.REFERENCE_FPS) / 2
+end
+
+---Returns the size of replaycache.dat, or nil where files can't be measured (mobile file handles)
+---@return integer|nil
+function ReplaysInternal.CacheFileSize()
+	local file = Files.Open("../replay/replaycache.dat", FILES_MODE_READONLY)
+	local size = nil
+	if (type(file.data) == "userdata") then
+		pcall(function() size = file.data:seek("end") end)
+	end
+	file:close()
+	return size
+end
+
+---Keeps a line the scan wrote to the file, read back the way parsing the file would read it. It stays apart
+---from the entries until the scan ends: the scan itself must not find it
+---@param line string
+function ReplaysInternal.CacheFileLineAdded(line)
+	local cache = ReplaysInternal.CacheFile
+	local ok = pcall(function()
+		local rplInfo = ReplayInfo.FromString(line)
+		if (rplInfo) then
+			cache.pending[utf8.gsub(utf8.lower(rplInfo.filename), " ", "_")] = rplInfo
+		end
+	end)
+	if (not ok) then
+		---Reading the file back would fail on this line too: the next open does that and shows the error
+		cache.broken = true
+	end
+end
+
+---Called when a full scan has finished: the lines it wrote join the entries (they come after every older line,
+---so they win as the last line for a name does), and the file size is kept to notice other writers
+function ReplaysInternal.CacheFileScanDone()
+	local cache = ReplaysInternal.CacheFile
+	if (cache.entries == nil or cache.broken) then
+		cache.entries = nil
+		return
+	end
+	for cacheName, rplInfo in pairs(cache.pending) do
+		cache.entries[cacheName] = rplInfo
+	end
+	cache.pending = {}
+	cache.size = ReplaysInternal.CacheFileSize()
+end
 
 ---Returns a new `ReplayInfo` object filled with default information
 ---@param path string
@@ -181,45 +243,78 @@ end
 
 function ReplayInfo.FromReplay(path)
 	local replay = Files.Open("../" .. path, FILES_MODE_READONLY)
-	local replayLines = replay:readAll()
+	---Read the text raw and split it the way File:readAll() does: the lines are walked once, no table needed
+	local replayData = replay:readAll(true)
 	replay:close()
+	if (replayData:find("\r", 1, true)) then
+		replayData = replayData:gsub("\r", "")
+	end
 
 	local rplInfo = ReplayInfo.New(path)
 	local hasDecap = false
 	local hasMadman = false
+	---Every pattern below starts with AU, BO, CR, FI or NE: other lines (FRAME, JOINT, POS... most of a replay) can't match
+	local function parseLine(ln)
+		local b1, b2 = ln:byte(1, 2)
+		if (not ((b1 == 70 and b2 == 73) or (b1 == 66 and b2 == 79) or (b1 == 67 and b2 == 82) or (b1 == 65 and b2 == 85) or (b1 == 78 and b2 == 69))) then
+			return false
+		end
+		---Trim any spaces at the end of the string
+		ln = utf8.gsub(ln, "%s+$", "")
+		if (utf8.find(ln, "^FIGHTNAME 0;")) then
+			rplInfo.name = utf8.gsub(ln, "FIGHTNAME 0; *", "")
+		elseif (utf8.find(ln, "^BOUT %d;")) then
+			local bout = utf8.gsub(ln, "BOUT %d; *", "")
+			table.insert(rplInfo.bouts, PlayerInfo.Get(bout).username)
+		elseif (utf8.find(ln, "^AUTHOR 0;")) then
+			local author = utf8.gsub(ln, "AUTHOR 0; *", "")
+			if (utf8.len(author) > 0) then
+				rplInfo.author = PlayerInfo.Get(author).username
+			end
+		elseif (utf8.find(ln, "^NEWGAME %d;")) then
+			rplInfo.mod = utf8.gsub(ln, "NEWGAME %d;", "")
+			rplInfo.mod = utf8.match(rplInfo.mod, "/*%S*%.tbm")
+			rplInfo.mod = rplInfo.mod and utf8.gsub(rplInfo.mod, "^.*/", "") or "classic"
+		elseif (utf8.find(ln, "^CRUSH %d; 0") and not hasDecap) then
+			rplInfo.hiddentags = table.implode({ rplInfo.hiddentags, "decap" }, " ")
+			hasDecap = true
+		elseif (utf8.find(ln, "^CRUSH %d; %d %d %d %d %d %d") and not hasMadman) then
+			rplInfo.hiddentags = table.implode({ rplInfo.hiddentags, "madman" }, " ")
+			hasMadman = true
+		elseif (utf8.find(ln, "^FIGHT %d;")) then
+			---Legacy replay version support
+			local info = utf8.gsub(ln, "FIGHT %d; *", "")
+			local _, segments = utf8.gsub(info, "([^ ]+) *", "")
+			local data_stream = { utf8.match(info, ("([^ ]+) *"):rep(segments)) }
+			rplInfo.name = data_stream[1]
+			for i = 2, #data_stream do
+				table.insert(rplInfo.bouts, PlayerInfo.Get(data_stream[i]).username)
+			end
+		end
+		return true
+	end
 
 	pcall(function()
-		for _, ln in pairs(replayLines) do
-			---Trim any spaces at the end of the string
-			ln = utf8.gsub(ln, "%s+$", "")
-			if (utf8.find(ln, "^FIGHTNAME 0;")) then
-				rplInfo.name = utf8.gsub(ln, "FIGHTNAME 0; *", "")
-			elseif (utf8.find(ln, "^BOUT %d;")) then
-				local bout = utf8.gsub(ln, "BOUT %d; *", "")
-				table.insert(rplInfo.bouts, PlayerInfo.Get(bout).username)
-			elseif (utf8.find(ln, "^AUTHOR 0;")) then
-				local author = utf8.gsub(ln, "AUTHOR 0; *", "")
-				if (utf8.len(author) > 0) then
-					rplInfo.author = PlayerInfo.Get(author).username
+		---The trim raises an error on broken UTF-8 and that ends the loop: when the whole text is valid no line can
+		---raise, so lines are found with a plain search and only the ones that can match are cut out
+		if (utf8.len(replayData)) then
+			local pos, len = 1, #replayData
+			while (pos <= len) do
+				local lineEnd = replayData:find("\n", pos, true)
+				local b1, b2 = replayData:byte(pos, pos + 1)
+				if ((b1 == 70 and b2 == 73) or (b1 == 66 and b2 == 79) or (b1 == 67 and b2 == 82) or (b1 == 65 and b2 == 85) or (b1 == 78 and b2 == 69)) then
+					parseLine(replayData:sub(pos, lineEnd and lineEnd - 1 or len))
 				end
-			elseif (utf8.find(ln, "^NEWGAME %d;")) then
-				rplInfo.mod = utf8.gsub(ln, "NEWGAME %d;", "")
-				rplInfo.mod = utf8.match(rplInfo.mod, "/*%S*%.tbm")
-				rplInfo.mod = rplInfo.mod and utf8.gsub(rplInfo.mod, "^.*/", "") or "classic"
-			elseif (utf8.find(ln, "^CRUSH %d; 0") and not hasDecap) then
-				rplInfo.hiddentags = table.implode({ rplInfo.hiddentags, "decap" }, " ")
-				hasDecap = true
-			elseif (utf8.find(ln, "^CRUSH %d; %d %d %d %d %d %d") and not hasMadman) then
-				rplInfo.hiddentags = table.implode({ rplInfo.hiddentags, "madman" }, " ")
-				hasMadman = true
-			elseif (utf8.find(ln, "^FIGHT %d;")) then
-				---Legacy replay version support
-				local info = utf8.gsub(ln, "FIGHT %d; *", "")
-				local _, segments = utf8.gsub(info, "([^ ]+) *", "")
-				local data_stream = { utf8.match(info, ("([^ ]+) *"):rep(segments)) }
-				rplInfo.name = data_stream[1]
-				for i = 2, #data_stream do
-					table.insert(rplInfo.bouts, PlayerInfo.Get(data_stream[i]).username)
+				if (not lineEnd) then
+					break
+				end
+				pos = lineEnd + 1
+			end
+		else
+			for ln in replayData:gmatch("([^\n]*)\n?") do
+				if (not parseLine(ln) and ln:find("[\128-\255]")) then
+					---Kept for its error: the trim raised on broken UTF-8 and that ended the loop, so later lines were not read
+					utf8.gsub(ln, "%s+$", "")
 				end
 			end
 		end
@@ -337,10 +432,8 @@ function Replays:fetchReplayData(folder, rplTable, file, cacheData, includeEvent
 
 	local files = get_files(folder, "")
 	local count = 1
-	-- Spend at most half of a drawn frame per frame reading replays. The framerate option no longer says how fast
-	-- frames are drawn: use the FPS cap, or the reference frame rate when uncapped
-	local fpsCap = tonumber(get_option("fpscap")) or tonumber(get_option("framerate")) or 30
-	local maxDelay = 1 / math.max(30, fpsCap > 0 and fpsCap or UIElement.REFERENCE_FPS) / 2
+	-- Spend at most half of a drawn frame per frame reading replays
+	local maxDelay = ReplaysInternal.FrameBudget()
 	TBMenu.StatusMessage.replayfolders = TBMenu.StatusMessage.replayfolders or {}
 	if (not TBMenu.StatusMessage.replayUpdater) then
 		TBMenu.StatusMessage.replayUpdater = TBMenu.StatusMessage:addChild({})
@@ -354,8 +447,20 @@ function Replays:fetchReplayData(folder, rplTable, file, cacheData, includeEvent
 				TBMenu.StatusMessage.messageView:addAdaptedText(true, targetText, nil, nil, 4, nil, 0.8)
 			end
 
+			local handled = 0
 			while (1) do
 				local v = files[count]
+				-- A replay that is not in the cache is read whole: past half the budget, leave it for the next frame
+				if (handled > 0 and v and os.clock_real() - UIElement.clock > maxDelay / 2) then
+					local uncached = false
+					pcall(function()
+						uncached = v:match(".rpl$") and not cacheData[utf8.gsub(utf8.lower(folder and (folder .. "/" .. v) or v), " ", "_")] and true or false
+					end)
+					if (uncached) then
+						break
+					end
+				end
+				handled = handled + 1
 				pcall(function()
 					if (v:match(ReplaysInternal.ServerTempName) or v:match(ReplaysInternal.SaveTempName) or (v:find("^" .. ReplaysInternal.EventTempPrefix) and not includeEventTemp)) then
 						---Skip system replay names
@@ -366,7 +471,10 @@ function Replays:fetchReplayData(folder, rplTable, file, cacheData, includeEvent
 							table.insert(rplTable.replays, cacheData[cacheName])
 						else
 							local rplInfo = ReplayInfo.FromReplay(replaypathfull)
-							file:writeLine(rplInfo:ToString())
+							local cacheLine = rplInfo:ToString()
+							if (file:writeLine(cacheLine)) then
+								ReplaysInternal.CacheFileLineAdded(cacheLine)
+							end
 							table.insert(rplTable.replays, rplInfo)
 						end
 					elseif (not v:find("^%.+[%s%S]*$") and v ~= "system" and not v:find("%.%a+$")) then
@@ -398,6 +506,7 @@ function Replays:fetchReplayData(folder, rplTable, file, cacheData, includeEvent
 					Replays:fetchReplayData(fname, rpltbl, file, cacheData, includeEventTemp)
 				else
 					TBMenu.StatusMessage.replayUpdater:kill()
+					ReplaysInternal.CacheFileScanDone()
 					if (TBMenu.StatusMessage.startTime < UIElement.clock - 1) then
 						TBMenu.StatusMessage.messageView:addAdaptedText(true, TB_MENU_LOCALIZED.REPLAYSDATACACHEREADY, nil, nil, 4, nil, 0.8)
 						TBMenu.StatusMessage.endTime = UIElement.clock + 2
@@ -419,6 +528,8 @@ end
 ---@param newreplay ?ReplayInfo
 ---@return boolean
 function Replays:updateReplayCache(replay, newreplay)
+	---The next menu open reads the cache file again
+	ReplaysInternal.CacheFile.dirty = true
 	if (newreplay and replay.name ~= newreplay.name) then
 		local updated, err = newreplay:UpdateFile()
 		if (not updated) then
@@ -460,10 +571,29 @@ end
 
 ---Initiates replay cache and launches data fetcher loop
 ---@param includeEventTemp ?boolean
-function Replays:getReplayFiles(includeEventTemp)
+---@param onError ?fun(error: string) When set, the cache file is parsed over several frames and a parse error is passed here instead of raised
+function Replays:getReplayFiles(includeEventTemp, onError)
 	Replays.CacheReady = false
 	Replays.RootFolder.replays = nil
 	Replays.RootFolder.folders = nil
+
+	local cache = ReplaysInternal.CacheFile
+	-- The folders are still scanned for new files, but the cache file is read again only when it may have
+	-- changed since the last full scan (thousands of lines took a long frame to parse)
+	local reuse = cache.entries ~= nil and cache.size ~= nil and not cache.dirty and ReplaysInternal.CacheFileSize() == cache.size
+	cache.size = nil
+	cache.dirty = false
+	cache.pending = {}
+	cache.broken = nil
+	if (reuse) then
+		local file = Files.Open("../replay/replaycache.dat", FILES_MODE_APPEND)
+		if (file.data) then
+			TBMenu:showStatusMessage("")
+			Replays:fetchReplayData(Replays.RootFolder.name, Replays.RootFolder, file, cache.entries, includeEventTemp)
+			return
+		end
+	end
+	cache.entries = nil
 
 	local file = Files.Open("../replay/replaycache.dat", FILES_MODE_READWRITE)
 	if (not file.data) then
@@ -474,16 +604,50 @@ function Replays:getReplayFiles(includeEventTemp)
 		end
 	end
 
+	local cacheLines = file:readAll()
 	local cacheData = {}
-	for _, ln in pairs(file:readAll()) do
-		local rplInfo = ReplayInfo.FromString(ln)
-		if (rplInfo) then
-			local cacheName = utf8.gsub(utf8.lower(rplInfo.filename), " ", "_")
-			cacheData[cacheName] = rplInfo
+	local parsed = 0
+	local function parseLines(maxDelay)
+		while (parsed < #cacheLines) do
+			parsed = parsed + 1
+			local rplInfo = ReplayInfo.FromString(cacheLines[parsed])
+			if (rplInfo) then
+				local cacheName = utf8.gsub(utf8.lower(rplInfo.filename), " ", "_")
+				cacheData[cacheName] = rplInfo
+			end
+			if (maxDelay and os.clock_real() - UIElement.clock > maxDelay) then
+				break
+			end
 		end
 	end
+	local function startScan()
+		cache.entries = cacheData
+		Replays:fetchReplayData(Replays.RootFolder.name, Replays.RootFolder, file, cacheData, includeEventTemp)
+	end
+
+	if (not onError) then
+		parseLines()
+		TBMenu:showStatusMessage("")
+		startScan()
+		return
+	end
+
 	TBMenu:showStatusMessage("")
-	Replays:fetchReplayData(Replays.RootFolder.name, Replays.RootFolder, file, cacheData, includeEventTemp)
+	TBMenu.StatusMessage.replayUpdater = TBMenu.StatusMessage:addChild({})
+	TBMenu.StatusMessage.replayUpdater.killAction = function() file:close() end
+	local maxDelay = ReplaysInternal.FrameBudget()
+	TBMenu.StatusMessage.replayUpdater:addCustomDisplay(true, function()
+			TBMenu.StatusMessage.endTime = UIElement.clock + 100
+			local status, err = pcall(parseLines, maxDelay)
+			if (not status) then
+				-- Same outcome as an error raised while opening the menu: nothing scanned, the error shown
+				TBMenu.StatusMessage:kill()
+				TBMenu.StatusMessage = nil
+				onError(err)
+			elseif (parsed >= #cacheLines) then
+				startScan()
+			end
+		end)
 end
 
 ---@class ReplayServerInfo : ReplayBaseInfo
@@ -681,6 +845,9 @@ function Replays:findReplays(str, rplTable, searchResults)
 				end
 			end
 		end
+		if (ReplaysInternal.SearchPause) then
+			ReplaysInternal.SearchPause()
+		end
 	end
 	if (#searchStrings > 1) then
 		local cleanedFolder = {}
@@ -707,12 +874,71 @@ function Replays:findReplays(str, rplTable, searchResults)
 					if (match) then
 						table.insert(cleanedFolder, replay)
 					end
+					if (ReplaysInternal.SearchPause) then
+						ReplaysInternal.SearchPause()
+					end
 				end
 				searchResults[j] = cleanedFolder
 			end
 		end
 	end
 	return searchResults
+end
+
+---Runs `Replays:findReplays()` a part at a time: matching thousands of replays at once held up a frame. The first
+---part runs before this returns, so a search that fits in it calls `onDone` right away as before; the rest runs one
+---part per frame on an element added to `holder`, and killing that element (or `holder`) stops the search
+---@param holder UIElement
+---@param str string|string[]
+---@param rplTable ReplayDirectory
+---@param onDone fun(results: ReplaySearchResults)
+---@return UIElement|nil #Element running the rest of the search, nil when it is already done
+function ReplaysInternal.FindReplaysOverFrames(holder, str, rplTable, onDone)
+	local maxDelay = ReplaysInternal.FrameBudget()
+	local search = coroutine.create(function() return Replays:findReplays(str, rplTable) end)
+	local partStart, matched = 0, 0
+	local function pause()
+		matched = matched + 1
+		if (matched % 16 == 0 and os.clock_real() - partStart > maxDelay) then
+			coroutine.yield()
+		end
+	end
+	---Returns the results once the search has finished
+	local function runPart()
+		partStart = os.clock_real()
+		ReplaysInternal.SearchPause = pause
+		local ok, results = coroutine.resume(search)
+		ReplaysInternal.SearchPause = nil
+		if (not ok) then
+			error(results, 0)
+		end
+		if (coroutine.status(search) == "dead") then
+			return results
+		end
+		return nil
+	end
+
+	local results = runPart()
+	if (results) then
+		onDone(results)
+		return nil
+	end
+	local runner = holder:addChild({})
+	runner:addCustomDisplay(true, function()
+			if (runner.destroyed) then
+				return
+			end
+			local status, results = pcall(runPart)
+			if (not status or results) then
+				runner:kill()
+			end
+			if (not status) then
+				error(results, 0)
+			elseif (results) then
+				onDone(results)
+			end
+		end)
+	return runner
 end
 
 ---@param viewElement UIElement
@@ -749,84 +975,145 @@ function Replays:showSearchList(viewElement, replayInfo, toReload, replays)
 			table.insert(replayQueue, replay)
 		end
 	end
-	local totalIdx = 0
-	for section, replayList in pairs(replays) do
-		if (#replayList > 0) then
-			local sectionName = listingHolder:addChild({
-				pos = { 10, #listElements * elementHeight },
-				size = { listingHolder.size.w - 20, elementHeight }
-			})
-			table.insert(listElements, sectionName)
-			local sectionStr = TB_MENU_LOCALIZED.REPLAYSMATCHBY .. " " .. section
-			if (section == "hiddentags") then
-				sectionStr = "hidden tags"
-			end
-			sectionName:addAdaptedText(true, sectionStr, nil, nil, nil, LEFTMID)
-			for i, replay in pairs(replayList) do
-				totalIdx = totalIdx + 1
-				local thisIdx = totalIdx
-				local replayElementHolder = listingHolder:addChild({
-					pos = { 0, #listElements * elementHeight },
+
+	-- Thousands of results made the same freeze as a big folder (see Replays:showList()): a header or replay row is
+	-- made the first time the list shows it, the scroll code only needs each place's size and its show() / hide()
+	local function refreshPosition(element)
+		-- A row made right after a scroll must not take the list's position from before it
+		if (element.parent) then
+			refreshPosition(element.parent)
+			element:updateChildPos()
+		end
+	end
+	local function buildSectionRow(sectionName, section)
+		local sectionStr = TB_MENU_LOCALIZED.REPLAYSMATCHBY .. " " .. section
+		if (section == "hiddentags") then
+			sectionStr = "hidden tags"
+		end
+		sectionName:addAdaptedText(true, sectionStr, nil, nil, nil, LEFTMID)
+	end
+	local function buildReplayRow(replayElementHolder, replay, thisIdx, selected)
+		local replayElement = replayElementHolder:addChild({
+			pos = { 6, 2 },
+			size = { replayElementHolder.size.w - 6, replayElementHolder.size.h - 4 },
+			interactive = true,
+			clickThrough = true,
+			hoverThrough = true,
+			bgColor = TB_MENU_DEFAULT_DARKER_COLOR,
+			hoverColor = TB_MENU_DEFAULT_DARKEST_COLOR,
+			pressedColor = TB_MENU_DEFAULT_LIGHTER_COLOR,
+			shapeType = ROUNDED,
+			rounded = 3
+		})
+		if (selected) then
+			ReplaysInternal.SelectedReplay.element = replayElement
+			ReplaysInternal.SelectedReplay.defaultColor = table.clone(replayElement.bgColor)
+		end
+		replayElement:addMouseHandlers(nil, function()
+				if (ReplaysInternal.SelectedReplay.element == replayElement and ReplaysInternal.SelectedReplay.time + 0.5 > os.clock_real()) then
+					Replays:playReplay(replay, replayQueue, thisIdx)
+					return
+				end
+				ReplaysInternal.SelectedReplay.time = os.clock_real()
+				---@diagnostic disable-next-line: assign-type-mismatch
+				ReplaysInternal.SelectedReplay.element.bgColor = table.clone(ReplaysInternal.SelectedReplay.defaultColor)
+				ReplaysInternal.SelectedReplay.element = replayElement
+				ReplaysInternal.SelectedReplay.defaultColor = table.clone(replayElement.bgColor)
+				Replays:showReplayInfo(replayInfo, replayQueue, thisIdx)
+			end)
+
+		local replayName = replayElement:addChild({
+			pos = { 10, 0 },
+			size = { replayElement.size.w / 2 - 20, replayElement.size.h }
+		})
+		replayName:addAdaptedText(replay.name, nil, nil, FONTS.LMEDIUM, LEFTMID, 0.65)
+		local replayNameSeparator = replayElement:addChild({
+			pos = { replayName.shift.x + replayName.size.w, replayElement.size.h / 4 },
+			size = { 1, replayElement.size.h / 2 },
+			bgColor = TB_MENU_DEFAULT_LIGHTEST_COLOR
+		})
+		local replayAuthor = replayElement:addChild({
+			pos = { replayNameSeparator.shift.x, 0 },
+			size = { replayElement.size.w / 6, replayElement.size.h }
+		})
+		local replayAuthorStr = replay.author == "autosave" and TB_MENU_LOCALIZED.REPLAYSAUTHORAUTOSAVE or TB_MENU_LOCALIZED.REPLAYSAUTHORBY .. " " .. replay.author
+		replayAuthor:addAdaptedText(replayAuthorStr, nil, nil, FONTS.LMEDIUM, nil, 0.65)
+		local replayAuthorSeparator = replayElement:addChild({
+			pos = { replayAuthor.shift.x + replayAuthor.size.w, replayElement.size.h / 4 },
+			size = { 1, replayElement.size.h / 2 },
+			bgColor = TB_MENU_DEFAULT_LIGHTEST_COLOR
+		})
+		local replayMod = replayElement:addChild({
+			pos = { replayAuthorSeparator.shift.x, 0 },
+			size = { replayElement.size.w - replayAuthorSeparator.shift.x, replayElement.size.h }
+		})
+		replayMod:addAdaptedText(replay.mod, nil, nil, FONTS.LMEDIUM, nil, 0.65)
+	end
+
+	local function makeRow(row)
+		if (row.element == nil) then
+			refreshPosition(listingHolder)
+			if (row.replay) then
+				row.element = listingHolder:addChild({
+					pos = { 0, (row.position - 1) * elementHeight },
 					size = { listingHolder.size.w, elementHeight }
 				})
-				table.insert(listElements, replayElementHolder)
-				local replayElement = replayElementHolder:addChild({
-					pos = { 6, 2 },
-					size = { replayElementHolder.size.w - 6, replayElementHolder.size.h - 4 },
-					interactive = true,
-					clickThrough = true,
-					hoverThrough = true,
-					bgColor = TB_MENU_DEFAULT_DARKER_COLOR,
-					hoverColor = TB_MENU_DEFAULT_DARKEST_COLOR,
-					pressedColor = TB_MENU_DEFAULT_LIGHTER_COLOR,
-					shapeType = ROUNDED,
-					rounded = 3
+				buildReplayRow(row.element, row.replay, row.index, row.selected)
+			else
+				row.element = listingHolder:addChild({
+					pos = { 10, (row.position - 1) * elementHeight },
+					size = { listingHolder.size.w - 20, elementHeight }
 				})
-				if (ReplaysInternal.SelectedReplay.replay and ReplaysInternal.SelectedReplay.replay.filename == replay.filename or i == 1) then
-					ReplaysInternal.SelectedReplay.element = replayElement
-					ReplaysInternal.SelectedReplay.defaultColor = table.clone(replayElement.bgColor)
-				end
-				replayElement:addMouseHandlers(nil, function()
-						if (ReplaysInternal.SelectedReplay.element == replayElement and ReplaysInternal.SelectedReplay.time + 0.5 > os.clock_real()) then
-							Replays:playReplay(replay, replayQueue, thisIdx)
-							return
-						end
-						ReplaysInternal.SelectedReplay.time = os.clock_real()
-						---@diagnostic disable-next-line: assign-type-mismatch
-						ReplaysInternal.SelectedReplay.element.bgColor = table.clone(ReplaysInternal.SelectedReplay.defaultColor)
-						ReplaysInternal.SelectedReplay.element = replayElement
-						ReplaysInternal.SelectedReplay.defaultColor = table.clone(replayElement.bgColor)
-						Replays:showReplayInfo(replayInfo, replayQueue, thisIdx)
-					end)
-
-				local replayName = replayElement:addChild({
-					pos = { 10, 0 },
-					size = { replayElement.size.w / 2 - 20, replayElement.size.h }
-				})
-				replayName:addAdaptedText(replay.name, nil, nil, FONTS.LMEDIUM, LEFTMID, 0.65)
-				local replayNameSeparator = replayElement:addChild({
-					pos = { replayName.shift.x + replayName.size.w, replayElement.size.h / 4 },
-					size = { 1, replayElement.size.h / 2 },
-					bgColor = TB_MENU_DEFAULT_LIGHTEST_COLOR
-				})
-				local replayAuthor = replayElement:addChild({
-					pos = { replayNameSeparator.shift.x, 0 },
-					size = { replayElement.size.w / 6, replayElement.size.h }
-				})
-				local replayAuthorStr = replay.author == "autosave" and TB_MENU_LOCALIZED.REPLAYSAUTHORAUTOSAVE or TB_MENU_LOCALIZED.REPLAYSAUTHORBY .. " " .. replay.author
-				replayAuthor:addAdaptedText(replayAuthorStr, nil, nil, FONTS.LMEDIUM, nil, 0.65)
-				local replayAuthorSeparator = replayElement:addChild({
-					pos = { replayAuthor.shift.x + replayAuthor.size.w, replayElement.size.h / 4 },
-					size = { 1, replayElement.size.h / 2 },
-					bgColor = TB_MENU_DEFAULT_LIGHTEST_COLOR
-				})
-				local replayMod = replayElement:addChild({
-					pos = { replayAuthorSeparator.shift.x, 0 },
-					size = { replayElement.size.w - replayAuthorSeparator.shift.x, replayElement.size.h }
-				})
-				replayMod:addAdaptedText(replay.mod, nil, nil, FONTS.LMEDIUM, nil, 0.65)
+				buildSectionRow(row.element, row.section)
 			end
 		end
+		return row.element
+	end
+	local rowMeta = { __index = {
+		show = function(row, forceReload)
+			if (listingHolder.destroyed) then
+				return false
+			end
+			return makeRow(row):show(forceReload)
+		end,
+		hide = function(row, noreload)
+			if (row.element) then
+				row.element:hide(noreload)
+			end
+		end
+	} }
+	local replaySize = { w = listingHolder.size.w, h = elementHeight }
+	local sectionSize = { w = listingHolder.size.w - 20, h = elementHeight }
+
+	-- The row that ends up selected: the last one that is the selected replay's or first in its section
+	local selectedIdx = nil
+	local totalIdx = 0
+	for _, replayList in pairs(replays) do
+		for i, replay in pairs(replayList) do
+			totalIdx = totalIdx + 1
+			if (ReplaysInternal.SelectedReplay.replay and ReplaysInternal.SelectedReplay.replay.filename == replay.filename or i == 1) then
+				selectedIdx = totalIdx
+			end
+		end
+	end
+	local selectedRow = nil
+	totalIdx = 0
+	for section, replayList in pairs(replays) do
+		if (#replayList > 0) then
+			table.insert(listElements, setmetatable({ size = sectionSize, position = #listElements + 1, section = section }, rowMeta))
+			for _, replay in pairs(replayList) do
+				totalIdx = totalIdx + 1
+				local row = setmetatable({ size = replaySize, position = #listElements + 1, index = totalIdx, replay = replay, selected = totalIdx == selectedIdx }, rowMeta)
+				table.insert(listElements, row)
+				if (row.selected) then
+					selectedRow = row
+				end
+			end
+		end
+	end
+	-- A click on a result clears the selected row's color, so that row is made now
+	if (selectedRow) then
+		makeRow(selectedRow)
 	end
 
 	for _, v in pairs(listElements) do
@@ -919,6 +1206,8 @@ function Replays.ResetCache()
 		TBMenu:showStatusMessage(TB_MENU_LOCALIZED.REPLAYSERRORREFRESHINGCACHE)
 	end
 	file:close()
+	ReplaysInternal.CacheFile.entries = nil
+	ReplaysInternal.CacheFile.dirty = true
 	Replays.RootFolder.replays = nil
 	Replays.RootFolder.folders = nil
 	ReplaysInternal.SelectedFolder = { fullname = "replay" }
@@ -1003,6 +1292,18 @@ function Replays:showList(viewElement, replayInfo, level, doSearch)
 			end)
 	end
 
+	-- A search over thousands of replays runs over several frames (the list stays as it is until it ends); a new
+	-- search or anything that rebuilds the list stops the one still running
+	local searchRunner = nil
+	local function search(str)
+		if (searchRunner and not searchRunner.destroyed) then
+			searchRunner:kill()
+		end
+		searchRunner = ReplaysInternal.FindReplaysOverFrames(listingView, str, rplTable, function(results)
+				searchRunner = nil
+				Replays:showSearchList(listingView, replayInfo, toReload, results)
+			end)
+	end
 	local searchInputField = TBMenu:spawnSearchBar(TB_MENU_REPLAYS_SEARCH, TB_MENU_LOCALIZED.SEARCHNOTE)
 	local searchFunction = function()
 		if (searchInputField.textfieldstr[1] == "") then
@@ -1010,7 +1311,7 @@ function Replays:showList(viewElement, replayInfo, level, doSearch)
 			Replays:showList(viewElement, replayInfo, level)
 		else
 			TB_MENU_REPLAYS_SEARCH = searchInputField.textfieldstr[1]
-			Replays:showSearchList(listingView, replayInfo, toReload, Replays:findReplays(searchInputField.textfieldstr, rplTable))
+			search(searchInputField.textfieldstr)
 		end
 		searchInputField.btnDown()
 		searchInputField.btnUp()
@@ -1018,17 +1319,21 @@ function Replays:showList(viewElement, replayInfo, level, doSearch)
 	searchInputField:addEnterAction(searchFunction)
 
 	if (doSearch) then
-		Replays:showSearchList(listingView, replayInfo, toReload, Replays:findReplays(TB_MENU_REPLAYS_SEARCH, rplTable))
+		search(TB_MENU_REPLAYS_SEARCH)
 		return
 	end
 
-	local listElements = {}
-	if (rplTable.fullname ~= Replays.RootFolder.fullname) then
-		local folderElementHolder = listingHolder:addChild({
-			pos = { 0, #listElements * elementHeight },
-			size = { listingHolder.size.w, elementHeight }
-		})
-		table.insert(listElements, folderElementHolder)
+	-- A folder can hold thousands of replays and each row is seven elements and three text fittings: making them
+	-- all at once froze the game. A row is made the first time the list shows it; the scroll code only needs each
+	-- place's size and its show() / hide()
+	local function refreshPosition(element)
+		-- A row made right after a scroll must not take the list's position from before it
+		if (element.parent) then
+			refreshPosition(element.parent)
+			element:updateChildPos()
+		end
+	end
+	local function buildBackRow(folderElementHolder)
 		local folderElement = folderElementHolder:addChild({
 			pos = { 6, 2 },
 			size = { folderElementHolder.size.w - 6, folderElementHolder.size.h - 4 },
@@ -1058,12 +1363,7 @@ function Replays:showList(viewElement, replayInfo, level, doSearch)
 		})
 		folderName:addAdaptedText(true, rplTable.parent.name, nil, nil, FONTS.LMEDIUM, LEFTMID, 0.8, 0.8)
 	end
-	for _, folder in pairs(rplTable.folders or {}) do
-		local folderElementHolder = listingHolder:addChild({
-			pos = { 0, #listElements * elementHeight },
-			size = { listingHolder.size.w, elementHeight }
-		})
-		table.insert(listElements, folderElementHolder)
+	local function buildFolderRow(folderElementHolder, folder)
 		local folderElement = folderElementHolder:addChild({
 			pos = { 6, 2 },
 			size = { folderElementHolder.size.w - 6, folderElementHolder.size.h - 4 },
@@ -1093,12 +1393,7 @@ function Replays:showList(viewElement, replayInfo, level, doSearch)
 		})
 		folderName:addAdaptedText(true, folder.name, nil, nil, FONTS.LMEDIUM, LEFTMID, 0.8, 0.8)
 	end
-	for i, replay in pairs(rplTable.replays or {}) do
-		local replayElementHolder = listingHolder:addChild({
-			pos = { 0, #listElements * elementHeight },
-			size = { listingHolder.size.w, elementHeight }
-		})
-		table.insert(listElements, replayElementHolder)
+	local function buildReplayRow(replayElementHolder, i, replay, selected)
 		local replayElement = replayElementHolder:addChild({
 			pos = { 6, 2 },
 			size = { replayElementHolder.size.w - 6, replayElementHolder.size.h - 4 },
@@ -1111,7 +1406,7 @@ function Replays:showList(viewElement, replayInfo, level, doSearch)
 			shapeType = ROUNDED,
 			rounded = 3
 		})
-		if (ReplaysInternal.SelectedReplay.replay and ReplaysInternal.SelectedReplay.replay.filename == replay.filename or i == 1) then
+		if (selected) then
 			ReplaysInternal.SelectedReplay.element = replayElement
 			ReplaysInternal.SelectedReplay.defaultColor = table.clone(replayElement.bgColor)
 		end
@@ -1161,6 +1456,65 @@ function Replays:showList(viewElement, replayInfo, level, doSearch)
 		replayMod:addAdaptedText(true, replay.mod, nil, nil, FONTS.LMEDIUM, nil, 0.65, 0.65)
 	end
 
+	local function makeRow(row)
+		if (row.element == nil) then
+			refreshPosition(listingHolder)
+			row.element = listingHolder:addChild({
+				pos = { 0, (row.position - 1) * elementHeight },
+				size = { listingHolder.size.w, elementHeight }
+			})
+			if (row.folder) then
+				buildFolderRow(row.element, row.folder)
+			elseif (row.replay) then
+				buildReplayRow(row.element, row.index, row.replay, row.selected)
+			else
+				buildBackRow(row.element)
+			end
+		end
+		return row.element
+	end
+	local rowSize = { w = listingHolder.size.w, h = elementHeight }
+	local rowMeta = { __index = {
+		show = function(row, forceReload)
+			if (listingHolder.destroyed) then
+				return false
+			end
+			return makeRow(row):show(forceReload)
+		end,
+		hide = function(row, noreload)
+			if (row.element) then
+				row.element:hide(noreload)
+			end
+		end
+	} }
+
+	local listElements = {}
+	if (rplTable.fullname ~= Replays.RootFolder.fullname) then
+		table.insert(listElements, setmetatable({ size = rowSize, position = #listElements + 1 }, rowMeta))
+	end
+	for _, folder in pairs(rplTable.folders or {}) do
+		table.insert(listElements, setmetatable({ size = rowSize, position = #listElements + 1, folder = folder }, rowMeta))
+	end
+	-- The row that ends up selected: the selected replay's, else the first one
+	local selectedIdx = nil
+	for i, replay in pairs(rplTable.replays or {}) do
+		if (ReplaysInternal.SelectedReplay.replay and ReplaysInternal.SelectedReplay.replay.filename == replay.filename or i == 1) then
+			selectedIdx = i
+		end
+	end
+	local selectedRow = nil
+	for i, replay in pairs(rplTable.replays or {}) do
+		local row = setmetatable({ size = rowSize, position = #listElements + 1, index = i, replay = replay, selected = i == selectedIdx }, rowMeta)
+		table.insert(listElements, row)
+		if (row.selected) then
+			selectedRow = row
+		end
+	end
+	-- The replay info panel marks the selected row's element, so that row is made now
+	if (selectedRow) then
+		makeRow(selectedRow)
+	end
+
 	if (#listElements * elementHeight > listingHolder.size.h) then
 		for _, v in pairs(listElements) do
 			v:hide()
@@ -1168,6 +1522,9 @@ function Replays:showList(viewElement, replayInfo, level, doSearch)
 		local listingScrollBar = TBMenu:spawnScrollBar(listingHolder, #listElements, elementHeight)
 		listingScrollBar:makeScrollBar(listingHolder, listElements, toReload)
 	else
+		for _, v in ipairs(listElements) do
+			makeRow(v)
+		end
 		listingHolder:moveTo((listingView.size.w - listingHolder.size.w) / 4)
 	end
 	if (ReplaysInternal.SelectedReplay.replay ~= nil) then
@@ -3186,15 +3543,31 @@ function Replays:showMain(viewElement)
 	TBMenu:showNavigationBar(Replays:getNavigationButtons(), true)
 	viewElement:kill(true)
 
+	local function showCacheError(cacheError)
+		viewElement:kill(true)
+		viewElement:addChild({
+			shift = { 5, 0 },
+			bgColor = TB_MENU_DEFAULT_BG_COLOR
+		})
+		TBMenu:showConfirmationWindow(TB_MENU_LOCALIZED.REPLAYSERRORLOADINGCACHE .. " " .. cacheError, Replays.ResetCache, Replays.Quit)
+	end
+
+	-- The scan runs on every open to pick up new files; the cache file is parsed over several frames when it
+	-- has to be read, so a parse error can come after the list below is up
+	---@type UIElement?
+	local replaysList = nil
+	local earlyError = nil
 	Replays.CacheReady = false
 	if (not Replays.CacheReady) then
-		local status, error = pcall(function() Replays:getReplayFiles() end)
-		if (not status) then
-			viewElement:addChild({
-				shift = { 5, 0 },
-				bgColor = TB_MENU_DEFAULT_BG_COLOR
-			})
-			TBMenu:showConfirmationWindow(TB_MENU_LOCALIZED.REPLAYSERRORLOADINGCACHE .. " " .. error, Replays.ResetCache, Replays.Quit)
+		local status, error = pcall(function() Replays:getReplayFiles(nil, function(cacheError)
+				if (replaysList == nil) then
+					earlyError = cacheError
+				elseif (not replaysList.destroyed) then
+					showCacheError(cacheError)
+				end
+			end) end)
+		if (not status or earlyError) then
+			showCacheError(status and earlyError or error)
 			return
 		end
 	end
@@ -3202,7 +3575,7 @@ function Replays:showMain(viewElement)
 
 	ReplaysInternal.SelectedReplay = { replay = nil, element = nil, defaultcolor = nil, time = 0, list = {}, idx = 0 }
 
-	local replaysList = UIElement:new({
+	replaysList = UIElement:new({
 		parent = viewElement,
 		pos = { 5, 0 },
 		size = { viewElement.size.w * 0.75 - 10, viewElement.size.h },

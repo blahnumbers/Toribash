@@ -216,7 +216,8 @@ local function on_camera()
 			get_ghost(), world_state.selected_player, world_state.match_frame,
 			get_option("ghostopacity"), get_option("ghostcolor"), get_option("ghostcoloropponent"),
 			get_option("ghoststyle"), get_option("ghoststyleopponent"), get_option("ghostenvobj"),
-			get_ghost_color(0), world_state.num_players > 1 and get_ghost_color(1) or 0)
+			get_ghost_color(0), world_state.num_players > 1 and get_ghost_color(1) or 0,
+			world_state.num_players > 2 and get_ghost_color(2) or 0, world_state.num_players > 3 and get_ghost_color(3) or 0)
 		if changed then
 			future_ghost.draw_at_frame(frame, get_player_colours(), get_object_colour)
 		end

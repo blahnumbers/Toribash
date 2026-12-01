@@ -1011,6 +1011,17 @@ function QueueList.Destroy()
 	QueueList.ResetCache()
 end
 
+---Top of the list: under the fight HUD, which has two fighter blocks a side when there are more than two fighters
+QueueListInternal.ListTopTwoFighters = 150
+QueueListInternal.ListTopMoreFighters = 300
+---How often (in frames) the list checks whether the number of fighters changed after it was built
+QueueListInternal.FighterCheckFrames = 30
+
+---@return number
+function QueueListInternal.getListTop()
+	return get_world_state().num_players > 2 and QueueListInternal.ListTopMoreFighters or QueueListInternal.ListTopTwoFighters
+end
+
 function QueueList.ReloadMainView()
 	if (QueueList.MainElement ~= nil) then
 		QueueList.MainElement:kill()
@@ -1020,10 +1031,13 @@ function QueueList.ReloadMainView()
 	local x, y, w, h = get_window_safe_size()
 	local x = math.max(x, WIN_W - w - x)
 	local listWidth = 400
+	local listTop = QueueListInternal.getListTop()
+	QueueList.ListTop = listTop
+	QueueList.ListFighters = get_world_state().num_players
 	QueueList.MainElement = UIElement:new({
 		globalid = QueueList.Globalid,
-		pos = { WIN_W - listWidth - x, 150 },
-		size = { listWidth, y + h - 350 }
+		pos = { WIN_W - listWidth - x, listTop },
+		size = { listWidth, y + h - 350 - (listTop - QueueListInternal.ListTopTwoFighters) }
 	})
 	local toReload, topBar, botBar, listingView, listingHolder = TBMenu:prepareScrollableList(QueueList.MainElement, 1, 1, 8, { 0, 0, 0, 0 })
 
@@ -1110,6 +1124,10 @@ function QueueListInternal.getNameColor(playerInfo)
 		return { 0.67, 0.11, 0.11, 1 } -- Tori, TB_MENU_DEFAULT_BG_COLOR
 	elseif (not playerInfo.spectator and playerInfo.id == 1) then
 		return { 0.242, 0.626, 1, 1 } -- Uke, TB_MENU_DEFAULT_BLUE
+	elseif (not playerInfo.spectator and playerInfo.id < get_world_state().num_players) then
+		-- Fighters 3 and 4 of a free-for-all, in their default fight colours (boreal, magenta4)
+		local color = get_color_rgba(playerInfo.id == 2 and COLORS.BOREAL or COLORS.MAGENTA4)
+		return { color[1], color[2], color[3], 1 }
 	end
 	return { 0, 0, 0, 1 }
 end
@@ -1185,7 +1203,7 @@ function QueueList.AddPlayer(id, playerInfo, bouts, spectator)
 		clickThrough = true,
 		hoverThrough = true
 	})
-	playerInfo.button.bgColor[4] = spectator and 0.5 or 0.9
+	playerInfo.button.bgColor[4] = (spectator or playerInfo.out) and 0.5 or 0.9
 	playerInfo.button.hoverColor = table.clone(playerInfo.button.bgColor)
 	playerInfo.button.hoverColor[4] = playerInfo.button.hoverColor[4] + 0.1
 	playerInfo.button.pressedColor = table.clone(playerInfo.button.hoverColor)
@@ -1198,6 +1216,10 @@ function QueueList.AddPlayer(id, playerInfo, bouts, spectator)
 	end
 	if (playerInfo.multiclient) then
 		playerInfoStatus = playerInfoStatus .. "[MC]"
+	end
+	-- out of a running game of three or four: dulled like a spectator, with a tag
+	if (playerInfo.out) then
+		playerInfoStatus = playerInfoStatus .. "(out)"
 	end
 	if (playerInfoStatus:len() > 0) then
 		playerDisplayName = playerDisplayName .. " ^08" .. playerInfoStatus
@@ -1271,7 +1293,7 @@ function QueueListInternal.InfoChanged(playerInfo, cachedData)
 					playerInfo.perms_bitfield ~= cachedData.perms_bitfield or
 					playerInfo.afk ~= cachedData.afk or
 					playerInfo.muted ~= cachedData.muted or
-					playerInfo.multiclient ~= cachedData.multiclient
+					playerInfo.multiclient ~= cachedData.multiclient or playerInfo.out ~= cachedData.out
 	return changed
 end
 
@@ -1286,6 +1308,10 @@ function QueueList.Reload(reinit)
 
 	if (QueueList.Cache.Room == nil or roomInfo.ip ~= QueueList.Cache.Room.ip) then
 		---This is the first launch or we are in a new room, reset cache
+		QueueList.ResetCache()
+		QueueList.ReloadMainView()
+	elseif (QueueList.ListFighters ~= get_world_state().num_players) then
+		---The number of fighters changed: the list may move under or back from the fight HUD and rows change colour
 		QueueList.ResetCache()
 		QueueList.ReloadMainView()
 	elseif (QueueList.MainElement == nil or reinit == true) then
@@ -1369,11 +1395,38 @@ function QueueList.Init()
 end
 
 ---Destroys or reloads QueueList based on current `hud` option value
+---True when a fighter of a running game of three or four went out (or back in) since his row was built
+function QueueListInternal.OutChanged()
+	local numPlayers = get_world_state().num_players
+	local numBouts = #get_bouts()
+	if (numPlayers <= 2) then
+		return false
+	end
+	for i, cached in pairs(QueueList.Cache.Players.Bouts) do
+		if (i <= numPlayers and i <= numBouts) then
+			local bout = get_bout_info(i - 1)
+			if (bout ~= nil and (bout.out == true) ~= (cached.out == true)) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 function QueueList.UpdateVisibility()
 	local hud = tonumber(get_option("hud")) or 0
 	if (QueueList.LastHudOption ~= hud) then
 		QueueList.LastHudOption = hud
 		QueueList.Reload()
+	elseif (QueueList.MainElement ~= nil) then
+		-- the number of fighters can change after the hooks that rebuild the list have run: look twice a second
+		QueueListInternal.topCheckFrames = (QueueListInternal.topCheckFrames or 0) + 1
+		if (QueueListInternal.topCheckFrames >= QueueListInternal.FighterCheckFrames) then
+			QueueListInternal.topCheckFrames = 0
+			if (QueueList.ListFighters ~= get_world_state().num_players or QueueListInternal.OutChanged()) then
+				QueueList.Reload()
+			end
+		end
 	end
 end
 

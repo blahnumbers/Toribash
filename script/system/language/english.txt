@@ -448,7 +448,7 @@ SETTINGSGAMESPEEDNORMAL	Normal
 SETTINGSGAMESPEEDFAST	Fast
 SETTINGSGAMESPEEDCLASSIC	Match FPS (classic)
 SETTINGSFPSCAP	FPS cap
-SETTINGSFPSCAPHINT	The most frames drawn per second. Doesn't change game speed
+SETTINGSFPSCAPHINT	Maximum frames per second
 SETTINGSGENERAL	General
 SETTINGSEFFECTSINFO	Display player customizations
 SETTINGSDISABLED	Disabled
@@ -488,15 +488,15 @@ SETTINGSCHAT	Chat settings
 SETTINGSCHATTOGGLE	Chat Length Toggle
 SETTINGSPROFANITYFILTER	Profanity Filter
 SETTINGSHIDEECHO	Hide system messages
-SETTINGSLEGACYCHAT	Legacy chat
+SETTINGSLEGACYCHAT	Use legacy chat
 SETTINGSCHATBACKGROUND	Chat background
-SETTINGSCHATBACKGROUNDHINT	A box behind the chat to make it easier to read. 0 turns it off
+SETTINGSCHATBACKGROUNDHINT	A box behind the chat to improve visibility
 SETTINGSCHATBACKGROUNDCOLOR	Chat background color
-SETTINGSCHATBACKGROUNDCOLORHINT	Automatic is white behind dark text and black behind light text
+SETTINGSCHATBACKGROUNDCOLORHINT	Automatic is white when behind dark text, and black when behind light text
 SETTINGSCHATBACKGROUNDAUTO	Automatic
 SETTINGSCHATTEXTCOLOR	Chat text color
 SETTINGSCHATNAMECOLOR	Player name color
-SETTINGSCHATCOLORHINT	Default keeps the colors set by the server and your shader
+SETTINGSCHATCOLORHINT	Default keeps the colors set by the server or shader
 SETTINGSCHATCOLORDEFAULT	Default
 SETTINGSCOLORWHITE	White
 SETTINGSCOLORBLACK	Black
@@ -514,7 +514,7 @@ SETTINGSMOUSEBUTTONS1	All four joint modes
 SETTINGSMOUSEBUTTONS2	Hold / Relax only
 SETTINGSGHOST	Ghost
 SETTINGSBETTERGHOST	Better Ghost
-SETTINGSBETTERGHOSTHINT	Shows where each fighter ends up at the end of the turn. Press Q in a match to show or hide it
+SETTINGSBETTERGHOSTHINT	Shows where each player ends up at the end of the turn. Press Q to toggle
 SETTINGSGHOSTSTYLE	My Better Ghost
 SETTINGSGHOSTSTYLEOPPONENT	Opponent's Better Ghost
 SETTINGSGHOSTSTYLE1	Instead of classic ghost
@@ -524,35 +524,35 @@ SETTINGSGHOSTOPACITY	Better Ghost: opacity
 SETTINGSGHOSTCOLOR	My Better Ghost: color
 SETTINGSGHOSTCOLOROPPONENT	Opponent's Better Ghost: color
 SETTINGSGHOSTCOLORAUTO	Automatic
-SETTINGSGHOSTMOVEMENT	Better Ghost: movement
-SETTINGSGHOSTMOVEMENT0	Still
+SETTINGSGHOSTMOVEMENT	Better Ghost: movement type
+SETTINGSGHOSTMOVEMENT0	Stationary
 SETTINGSGHOSTMOVEMENT1	Moving
 SETTINGSGHOSTFADE	Fade out
-SETTINGSGHOSTFADEHINT	Ghosts fade out as they near the end of the ghost
+SETTINGSGHOSTFADEHINT	Ghosts fade out as they near their end
 SETTINGSBACKGROUNDCLICK	Background click
 SETTINGSAUTOSAVE	Autosave Replays
 SETTINGSGAMERULES	Remember Game Rules
 SETTINGSMODERNHUD	Advanced HUD
 SETTINGSTOOLTIP	Show Advanced Tooltip
 SETTINGSCOLORNAMES	Show color names on hover
-SETTINGSCOLORNAMESHINT	Hover over a fighter's joint or body part to see the names of the colors worn there. The head also lists hair, blood, ghost and other colors
+SETTINGSCOLORNAMESHINT	Hover over a fighter's joint or body part to check worn colors
 TOOLTIPCOLORDEFAULT	Default
 TOOLTIPCOLORFORCE	Force
 TOOLTIPCOLORRELAX	Relax
 TOOLTIPCOLORITEM	3D item
-TOOLTIPCOLORGRABITEM	3D item (grabbing)
+TOOLTIPCOLORGRABITEM	3D item
 TOOLTIPCOLORTORSO	Torso
 TOOLTIPCOLORGRADIENT	Gradient
 TOOLTIPCOLORPRIMARY	Primary gradient
 TOOLTIPCOLORSECONDARY	Secondary gradient
 TOOLTIPCOLORGRIP	Grip
-TOOLTIPCOLORTRAIL	Trail
+TOOLTIPCOLORTRAIL	Motion trail
 TOOLTIPCOLORHAIR	Hair
 TOOLTIPCOLORBLOOD	Blood
 TOOLTIPCOLORGHOST	Ghost
-TOOLTIPCOLORIMPACT	Impact
+TOOLTIPCOLORIMPACT	DQ
 TOOLTIPCOLORTIMER	Timer
-TOOLTIPCOLORTEXT	Text
+TOOLTIPCOLORTEXT	User text
 TOOLTIPCOLOREMOTE	Emote
 TOOLTIPHUEWHITE	white
 TOOLTIPHUEGREY	grey
@@ -891,6 +891,7 @@ EVENTSLIVEEVENTS	Live events
 EVENTSENDEDEVENTS	Ended events
 EVENTSPLAYAGAIN	Play again
 GAMERULESRESTARTGAME	Start New Game
+GAMERULESNUMPLAYERSHINT	Players on older game versions can't play in 3/4-player rooms
 SETTINGSHIGHDPI	High DPI Mode
 SETTINGSJOINTFLASH	Joint state change flash
 ERRORINSUFFICIENTFUNDS	Error: insufficient funds
