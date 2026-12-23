@@ -21,6 +21,12 @@
 -- killed/removed automatically on script `unload`, or manually via
 -- `scope:cleanup()`.
 --
+-- Scope elements also receive pointer input while the new main menu is open
+-- (`alwaysReceiveInput = true` on created elements) so panels/tests work
+-- regardless of menu state. Opt out with
+-- `UI.scope("name", { receiveInputOverMenu = false })` or per element with
+-- `alwaysReceiveInput = false`.
+--
 -- Widget options are passed through to UIElement.new, with these conveniences:
 --   * `x`/`y` are sugar for `pos = { x, y }`, `w`/`h` (or `width`/`height`)
 --     for `size = { w, h }`. Named forms (`pos = { x = .., y = .. }`,
@@ -437,6 +443,18 @@ local scopeUidCounter = 0
 
 local function normalizeCreateOptions(opts, scope)
 	local out = shallowClone(opts)
+
+	-- Elements created through a scope bypass the engine's menu globalid
+	-- input gate by default so agent/test UI stays clickable while the new
+	-- main menu is open. Per-element/per-scope opt-out is supported.
+	if (out.alwaysReceiveInput == nil) then
+		if (out.receiveInputOverMenu ~= nil) then
+			out.alwaysReceiveInput = out.receiveInputOverMenu
+		elseif (scope and scope._alwaysReceiveInput) then
+			out.alwaysReceiveInput = true
+		end
+	end
+	out.receiveInputOverMenu = nil
 
 	local pos = vec2(out.pos)
 	if (not pos) then
@@ -1413,7 +1431,7 @@ end
 
 ---Creates a UI scope managing its own globalid, draw hook and lifetime.
 ---@param name string|table Scope name (or an options table with `name`)
----@param opts table? `{ globalid?, autoDraw = true, autoCleanup = true }`
+---@param opts table? `{ globalid?, autoDraw = true, autoCleanup = true, receiveInputOverMenu = true }`
 ---@return table scope
 function UI.scope(name, opts)
 	if (type(name) == "table") then
@@ -1427,6 +1445,10 @@ function UI.scope(name, opts)
 	local scopeName = tostring(name or opts.name or ("scope" .. uid))
 	local globalid = tonumber(opts.globalid) or UI.allocateGlobalId()
 	local hookNamePart = string.gsub(scopeName, "[^%w_%-]", "_")
+	local alwaysReceiveInput = true
+	if (opts.receiveInputOverMenu == false or opts.alwaysReceiveInput == false) then
+		alwaysReceiveInput = false
+	end
 
 	local scope = {
 		name = scopeName,
@@ -1439,6 +1461,7 @@ function UI.scope(name, opts)
 		_hookCounter = 0,
 		_autoDraw = opts.autoDraw ~= false,
 		_autoCleanup = not (opts.autoCleanup == false or opts.cleanupOnUnload == false),
+		_alwaysReceiveInput = alwaysReceiveInput,
 		_drawRegistered = false,
 		_cleaned = false,
 		_drawHookName = "__uiScopeDraw_" .. tostring(uid),

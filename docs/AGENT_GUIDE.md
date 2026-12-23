@@ -87,6 +87,15 @@ Conventions:
   removes; `scope:cleanup()` kills all elements and hooks of the scope.
 - Layout helpers: `scope:center(elem)`,
   `scope:layoutColumn(elems, opts)`, `scope:layoutRow(elems, opts)`.
+- Input over the new menu: the engine normally lets only main-menu
+  elements (`globalid == TB_MENU_MAIN_GLOBALID`) receive pointer input
+  while `TB_MENU_MAIN_ISOPEN == 1`. Scope-created elements set
+  `alwaysReceiveInput = true` by default so panels stay clickable with
+  the menu open; opt out with
+  `UI.scope("name", { receiveInputOverMenu = false })` or per element
+  with `alwaysReceiveInput = false`. Low-level UI can set
+  `UIElement.new({ ..., alwaysReceiveInput = true })` or toggle it with
+  `elem:setAlwaysReceiveInput(bool)`.
 
 ## Low-level UIElement (full control)
 

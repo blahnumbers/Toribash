@@ -198,6 +198,7 @@ if (not UIElement) then
 	---@field downSound SoundId
 	---@field clickThrough boolean
 	---@field hoverThrough boolean
+	---@field alwaysReceiveInput boolean If true, pointer input reaches this element even while the new main menu is open (bypasses the menu globalid gate)
 	---@field bgGradient Color[] List of two colors to generate gradient with
 	---@field bgGradientMode PlayerBody Toribash bodypart id to base gradient UV on
 	---@field maxLength integer Optional max length value for text fields
@@ -316,6 +317,7 @@ if (not UIElement) then
 	---@field downSound integer Sound ID to play when object enters `BTN_DN` mouse hover state
 	---@field clickThrough boolean If true, successful click on an object will not exit mouse loop early
 	---@field hoverThrough boolean If true, hovering over an object will not exit mouse loop early
+	---@field alwaysReceiveInput boolean If true, pointer input reaches this element even while the new main menu is open
 	---@field displayed boolean Read-only value to tell if the object is currently being displayed
 	---@field destroyed boolean Read-only value to indicate the object has been destroyed. Use this to check whether the UIElement still exists when a UIElement:kill() function may have been called on its reference elsewhere.
 	---@field killAction function? Additional callback to be executed when object is being destroyed
@@ -724,7 +726,7 @@ UIElement.validOptions = (function()
 		"textfield", "textfieldstr", "textfieldsingleline", "textfieldkeepfocusonhide", "inputType", "autoCompletion",
 		"returnKeyType", "isNumeric", "allowNegative", "allowDecimal", "customRegex", "maxLength", "toggle", "innerShadow",
 		"shadowColor", "shapeType", "rounded", "scrollEnabled", "keyboard", "permanentListener", "hoverSound", "upSound",
-		"downSound", "clickThrough", "hoverThrough", "id", "role", "label", "meta", "text", "value",
+		"downSound", "clickThrough", "hoverThrough", "alwaysReceiveInput", "id", "role", "label", "meta", "text", "value",
 		"btnDown", "btnUp", "btnHover", "btnRightUp", "btnUpOutside", "keyDownCustom", "keyUpCustom", "textInputCustom",
 		"onShow", "killAction"
 	}
@@ -842,6 +844,9 @@ function UIElement.new(_self, o)
 	if (o.text ~= nil) then elem.text = o.text end
 	if (o.value ~= nil) then elem.value = o.value end
 
+	if (o.alwaysReceiveInput) then
+		elem.alwaysReceiveInput = true
+	end
 	if (o.parent) then
 		elem.globalid = o.parent.globalid
 		elem.parent = o.parent
@@ -2683,11 +2688,23 @@ function UIElement:isActive()
 end
 
 function UIElement:shouldReceiveInput()
+	if (self.alwaysReceiveInput) then
+		return true
+	end
 	if (TB_MENU_MAIN_ISOPEN == 1) then
 		return self.globalid == TB_MENU_MAIN_GLOBALID
 	else
 		return self.globalid ~= TB_MENU_MAIN_GLOBALID
 	end
+end
+
+---Lets an element opt in/out of receiving pointer input while the new main
+---menu is open (overrides the menu globalid gate). Additive; returns self.
+---@param enabled boolean
+---@return UIElement
+function UIElement:setAlwaysReceiveInput(enabled)
+	self.alwaysReceiveInput = enabled and true or nil
+	return self
 end
 
 ---Enables current UIElement and all its children for display
