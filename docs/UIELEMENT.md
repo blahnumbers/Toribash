@@ -1112,6 +1112,17 @@ See [Menu Manager Documentation](MENU_MANAGER.md) for details on these methods.
 
 ---
 
+## Agent-Friendly Additions
+
+Additive APIs for scripted/automated UI (existing options and methods above remain supported). See the [Agent Guide](AGENT_GUIDE.md) for the high-level `toriui/ui.lua` facade and `toriui/uitest.lua` test helpers.
+
+- **Options:** `id`, `role`, `label`, `meta` on creation; `pos`/`size`/`shift` also accept named forms (`{x=.., y=..}`, `{w=.., h=..}`) in addition to array forms.
+- **Validation:** unknown option keys are logged via `Files.LogError` with a nearest-name suggestion and stored in `UIElement.lastWarning`; `UIElement.strict = true` turns unknown options into errors. Missing/invalid `pos`/`size` and duplicate `id`s always raise errors.
+- **Introspection:** `UIElement.find(id, globalid?)`, `UIElement.getAll(globalid?)`, `UIElement.findByText(text, opts)`, `UIElement.getTree(globalid?, opts)`, `UIElement.dumpTree(globalid?, opts)`; per element `:getBounds()`, `:getState()`, `:getText()`/`:setText()`, `:getValue()`/`:setValue()`, `:getChildren()`.
+- **Synthetic actions:** `:click()`, `:rightClick()`, `:hover()`, `:focus()`, `:typeText()` (return `false` for hidden/destroyed/inactive elements), plus low-level `UIElement.injectMouseMove/injectMouseDown/injectMouseUp/injectClick/injectKeyDown/injectKeyUp/injectText` for tests and automation.
+
+---
+
 ## Version History
 
 **5.76** - Latest
@@ -1142,4 +1153,6 @@ See [Menu Manager Documentation](MENU_MANAGER.md) for details on these methods.
 
 - [UIElement3D Documentation](UIELEMENT3D.md) - 3D rendering capabilities
 - [Menu Manager Documentation](MENU_MANAGER.md) - High-level UI orchestration
+- [Agent Guide](AGENT_GUIDE.md) - Agent/LLM UI scripting, `toriui/ui.lua` facade, automation bridge
+- [Native API](NATIVE_API.md) - Native C++ Lua functions
 - [Main README](../README.md) - Repository overview

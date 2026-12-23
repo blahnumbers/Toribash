@@ -7,8 +7,23 @@ Complete documentation guide for the Toribash game data system, scripts, and UI 
 New to Toribash development? Start here:
 
 1. **[Main README](../README.md)** - Overview of the data directory structure
-2. **[UIElement Quick Guide](#uielement-quick-start)** - Building UI elements
-3. **[Menu Manager Quick Guide](#menu-manager-quick-start)** - Displaying screens
+2. **[Agent Guide](AGENT_GUIDE.md)** - Writing UI scripts with the `toriui/ui.lua` facade (for LLM/agent-authored scripts)
+3. **[Native Lua API](NATIVE_API.md)** - Generated list of native C++ Lua functions and their usage strings
+4. **[UIElement Quick Guide](#uielement-quick-start)** - Building UI elements
+5. **[Menu Manager Quick Guide](#menu-manager-quick-start)** - Displaying screens
+
+## Agent / LLM UI scripting
+
+Start with the **[Agent Guide](AGENT_GUIDE.md)**: where scripts go
+(`data/script/<name>.lua`, loaded via `/ls <name>.lua` or the Scripts
+menu), Lua 5.1 sandbox rules, lifecycle/cleanup, and a minimal
+copy-paste example. New scripts should prefer the
+**`toriui/ui.lua` facade** (`UI.scope(...)` with `panel`/`label`/
+`button`/`textInput`/`toggle` widgets, unique `globalid`, auto
+cleanup), falling back to low-level
+[UIElement](UIELEMENT.md) when needed. Tests can use
+**`toriui/uitest.lua`** (assertions plus find/click/type helpers), and
+native functions are listed in [NATIVE_API.md](NATIVE_API.md).
 
 ## Documentation Files
 
@@ -30,6 +45,17 @@ New to Toribash development? Start here:
 - `UIElement` - Base 2D element
 - `Vector2` - 2D positioning
 - `UITween` - Animation utilities
+
+---
+
+#### [Agent Guide](AGENT_GUIDE.md) & [Native API](NATIVE_API.md) - Scripting for Agents/LLMs
+
+- `toriui/ui.lua` facade (`UI.scope`, widgets, auto cleanup) and `toriui/uitest.lua` (test helpers/assertions)
+- Element `id`s, tree introspection (`UIElement.find`/`getTree`/`dumpTree`) and synthetic actions (`:click()`, `:typeText()`, injectors)
+- Generated native C++ Lua function list ([NATIVE_API.md](NATIVE_API.md))
+- Dev-only stdio automation bridge (`--agent`/`--script`) for driving the game from tools
+
+**Best for:** LLM/agent-authored UI scripts, automated UI testing
 
 ---
 

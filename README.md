@@ -122,6 +122,8 @@ The modern UI framework built around the `UIElement` class provides:
 
 ## Quick Links
 
+- **[Agent Guide](docs/AGENT_GUIDE.md)** - Writing UI scripts with LLMs/agents (facade, introspection, testing, automation bridge)
+- **[Native Lua API](docs/NATIVE_API.md)** - Generated native C++ Lua function reference
 - **[UIElement Documentation](docs/UIELEMENT.md)** - Complete API reference for 2D UI elements
 - **[UIElement3D Documentation](docs/UIELEMENT3D.md)** - 3D rendering and viewport system
 - **[Menu Manager Documentation](docs/MENU_MANAGER.md)** - Main menu system and UI orchestration

@@ -1,0 +1,245 @@
+# Agent Guide: Writing Toribash UI Scripts
+
+Concise, task-oriented guide for LLM/agent-authored Toribash UI scripts.
+For the full low-level reference see [UIELEMENT.md](UIELEMENT.md) and
+[NATIVE_API.md](NATIVE_API.md); for the shipped docs map see
+[INDEX.md](INDEX.md).
+
+## Read this first
+
+- **Where scripts go:** `data/script/<name>.lua` (relative to the game
+  directory). Shipped scripts in `data/script/toriui/` and
+  `data/script/system/` are readable reference implementations.
+- **Loading:** the Scripts menu, the in-game console command
+  `/ls <name>.lua`, or — in dev automation — the `--script <name>` flag
+  (see "Automation bridge" below). Reloading with `/ls <name>.lua`
+  unloads the previous copy of a script first.
+- **Language:** Lua 5.1. No `goto`, no integer division, no bitwise
+  operators; varargs use the legacy `arg` table inside hook callbacks.
+- **Launch arguments:** text after the filename in `/ls <name>.lua args`
+  is available as the global string `ARG` (the legacy `parse_file` path
+  sets `ARG1` instead). Treat both as possibly `nil`/empty:
+  `local arg = ARG or ARG1 or ""`. A common pattern is
+  `/ls myscript.lua exit` to destroy a previously created UI.
+- **Sandbox restrictions** (enforced at Lua startup):
+  - `os.execute`, `io.popen`, `os.exit`, `os.getenv`, `os.remove`,
+    `os.rename`, `os.setlocale` and `package.loadlib` are removed;
+    `package.cpath` is emptied, so no C modules can be loaded.
+  - `io.open(filename, mode, datadir)` resolves relative to
+    `data/script/` by default; pass a truthy third argument to resolve
+    relative to the game directory. Paths containing `../`, the login
+    data file, and `startup.lua` are rejected.
+  - `require("toriui.ui")` resolves under `data/script/` (and
+    `data/script/modules/`). `dofile`/`loadfile` behave like `io.open`.
+  - Prefer the `Files` class (`system/iofiles.lua`) for cross-platform
+    file I/O instead of raw `io.open`.
+
+## Lifecycle & cleanup
+
+- Hooks: `add_hook(event, set_name, func)`, `remove_hook(event, set_name)`,
+  `remove_hooks(set_name)`. There is only one function per
+  `(event, set_name)` pair — re-adding replaces it. Hook order is
+  deterministic, and a hook returning a non-zero value stops later hooks
+  for that event. The `"unload"` event fires when a new script is loaded.
+- **Always clean up on unload:** remove your hooks and kill your root
+  elements. Leaked elements keep rendering and intercepting input.
+- Prefer the `toriui/ui.lua` facade (below): a scope gets a unique
+  `globalid`, registers its own `unload`/draw handling, and
+  `scope:cleanup()` (or script unload) destroys everything it created.
+  Allocate ids with `UI.allocateGlobalId()` — do not reuse ids used by
+  the main menu (`TB_MENU_HUB_GLOBALID`) or other scripts.
+- Rendering: elements in the default menu context are drawn by the main
+  menu. Elements with a custom `globalid` are only drawn if something
+  calls `UIElement.drawVisuals(globalid)` from a `draw2d` hook — the
+  facade's auto-draw does this for you (disable with
+  `UI.scope(name, { autoDraw = false })`).
+
+## Recommended: the `toriui/ui.lua` facade
+
+Use this for new scripts. Minimal complete example:
+
+```lua
+local UI = require("toriui.ui")
+local ui = UI.scope("my_panel") -- unique globalid; auto draw + cleanup on unload
+
+local panel = ui:panel({ id = "my_panel_root", x = 100, y = 100, width = 300, height = 200 })
+ui:label({ parent = panel, id = "title", text = "My Panel", x = 16, y = 12, width = 268, height = 28, font = FONTS.MEDIUM })
+ui:button({ parent = panel, id = "close_btn", text = "Close", x = 16, y = 144, width = 268, height = 36,
+    onClick = function() ui:cleanup() end })
+```
+
+Conventions:
+
+- `parent` — parent element; omit for a root element. `x`/`y` are
+  relative to the parent (absolute for roots); `width`/`height` (alias
+  `w`/`h`) are the size. Named forms (`x=`, `w=`) are translated to the
+  low-level `pos`/`size` tables for you.
+- `id` — stable, unique-per-scope string id. **Always set ids** on
+  elements you (or tests/tools) need to find later.
+- Widgets: `scope:panel(opts)`, `scope:label(opts)`,
+  `scope:button(opts)` (`onClick`), `scope:textInput(opts)`
+  (`value`/`text`, `onChange`, `onEnter`),
+  `scope:toggle(opts)` / `scope:checkbox(opts)` (boolean `value`,
+  `onChange`), and `scope:create(elementOpts)` / `scope:element(opts)`
+  for a raw `UIElement`. Extra options are passed through to
+  `UIElement.new` (see UIELEMENT.md).
+- `scope:addHook(event, fn, name?)` registers a hook that `cleanup()`
+  removes; `scope:cleanup()` kills all elements and hooks of the scope.
+- Layout helpers: `scope:center(elem)`,
+  `scope:layoutColumn(elems, opts)`, `scope:layoutRow(elems, opts)`.
+
+## Low-level UIElement (full control)
+
+All existing `UIElement` APIs remain supported. Use this when you need
+behaviour the facade does not cover:
+
+```lua
+local GLOBALID = UI.allocateGlobalId()
+local root = UIElement.new({
+    globalid = GLOBALID, id = "my_panel_root", role = "panel",
+    pos = {100, 100}, size = {300, 200}, bgColor = {0, 0, 0, 0.8},
+    shapeType = ROUNDED, rounded = 8,
+})
+local btn = root:addChild({
+    pos = {16, 144}, size = {268, 36}, interactive = true, id = "close_btn",
+})
+btn:addAdaptedText("Close")
+
+local function cleanup()
+    remove_hooks("my_panel")
+    if root and not root.destroyed then root:kill() end
+end
+btn:addMouseUpHandler(cleanup)
+
+add_hook("draw2d", "my_panel", function() UIElement.drawVisuals(GLOBALID) end)
+add_hook("unload", "my_panel", cleanup)
+```
+
+Notes: `pos`/`size`/`shift` accept array (`{x, y}`) or named
+(`{x = 1, y = 2}` / `{w = 1, h = 2}`) forms; negative positions are
+relative to the parent's right/bottom edge; unknown options are
+rejected when the strict flag is on (next section). For text fields,
+sliders, dropdowns and toggles, prefer the existing helpers
+`TBMenu:spawnTextField2()`, `TBMenu:spawnSlider2()`,
+`TBMenu:spawnDropdown()`, `TBMenu:spawnToggle2()` (see
+[MENU_MANAGER.md](MENU_MANAGER.md)) unless the facade covers your case.
+
+## Finding & controlling UI
+
+Give elements an `id` (optionally `role`/`label`/`meta`) and address
+them by id instead of holding fragile references:
+
+- `UIElement.find(id, globalid?)` — first element with that id.
+- `UIElement.getAll(globalid?)`, `UIElement.findByText(text, opts)`.
+- `UIElement.getTree(globalid?, opts)` / `UIElement.dumpTree(globalid?, opts)`
+  — inspect the whole element tree (ids, bounds, state). Start here when
+  debugging "my button doesn't work".
+- Per element: `:getBounds()`, `:getState()`, `:getText()`/`:setText(t)`,
+  `:getValue()`/`:setValue(v)`, `:getChildren()`.
+- Synthetic actions (for tests/automation):
+  `:click()`, `:rightClick()`, `:hover()`, `:focus()`, `:typeText(s)`.
+- Low-level injectors when you must simulate raw input:
+  `UIElement.injectMouseMove/injectMouseDown/injectMouseUp/injectClick`,
+  `UIElement.injectKeyDown/injectKeyUp/injectText`.
+
+Synthetic clicks return `false` for hidden, destroyed or inactive
+elements — check the return value instead of assuming the handler ran.
+
+## Testing & errors
+
+- Test helper: `require("toriui.uitest")` — assertions
+  (`assert`, `assertTrue`, `assertEqual`, `assertNotEqual`,
+  `assertNear`, `assertContains`), a runner (`run`, `runAll`, `report`,
+  `reset`, `results`), and UI helpers (`find`, `mustFind`, `tree`,
+  `snapshot`, `click`, `hover`, `rightClick`, `focus`, `typeText`,
+  `setText`, `getText`, `getValue`, `setValue`, `waitFrames`/`after`,
+  `findInTree`, `dump`, `log`). Typical shape:
+
+  ```lua
+  local T = require("toriui.uitest")
+  T.run("close button", function()
+    local btn = T.mustFind("close_btn")
+    T.assertTrue(btn.displayed, "close button exists")
+    T.assertEqual(T.click("close_btn"), true)
+    T.assertTrue(UIElement.find("close_btn") == nil, "close handler ran")
+  end)
+  print(T.report())
+  ```
+
+  Use `T.waitFrames(n, callback)` for checks that depend on a later frame
+  (callbacks run asynchronously; they do not block).
+  Check `uitest.lua` for exact signatures in your build.
+- Validation: unknown/mistyped option names are logged via `Files.LogError`
+  (with a nearest-name suggestion, e.g. `bgcolor` → `bgColor`) and stored in
+  `UIElement.lastWarning`. Set `UIElement.strict = true` while developing to
+  turn unknown options into Lua errors. Missing/invalid `pos`/`size` and
+  duplicate `id`s always raise clear errors.
+- Common failures: clicking a hidden/inactive element (returns
+  `false`), typing into a text field that does not have focus
+  (`:focus()` first), duplicate ids, reusing another script's
+  `globalid`, and forgetting the `unload` cleanup.
+- Script errors abort the failing call and are reported in-game;
+  `Files.LogError(msg)` writes to the log (`stderr.txt`) without
+  spamming chat. Note `print()` is an `echo()` wrapper, not stdout —
+  avoid chat spam in shipped scripts.
+
+## Native API
+
+Native C++ functions available to Lua 5.1 scripts are listed in
+[NATIVE_API.md](NATIVE_API.md) (generated from `src/lua_wrapper.cpp` /
+`src/lua_util.cpp`; regenerate with `python3 src/gen_lua_api.py`).
+Frequently used ones: `set_color`, `draw_quad`, `draw_disk`,
+`draw_text_angle_scale`, `get_string_length`, `generate_font`,
+`load_texture`/`unload_texture`, `get_window_size` /
+`get_window_safe_size`, `get_option`/`set_option`, `get_world_state`,
+`get_game_rules`, `run_frames`, `screenshot`, `get_clock_real`.
+`system/system_defines.lua` documents globals like `FONTS`, `ARG`,
+`WIN_W`/`WIN_H` and hook names. Note `add_hook` is provided by Lua
+startup code, not the native registry.
+
+## Automation bridge (dev mode)
+
+Available when built with these changes. Off by default; never enable
+it in a shipped/production setup.
+
+Launch the **direct game binary** (not via Steam, which may drop
+command-line arguments) with:
+
+```sh
+/path/to/toribash --agent --script myscript.lua
+# also: --script=myscript.lua, or env TORIBASH_AGENT=1 / TORIBASH_SCRIPT=...
+```
+
+With `--agent`, the game speaks JSON-lines over stdio (stdin = requests,
+stdout = one JSON response per line). Requests:
+`{"id": <any>, "cmd": "<name>", "params": {...}}` (`method` is also
+accepted for `cmd`); responses:
+`{"id": <same>, "ok": true, "result": ...}` or
+`{"id": ..., "ok": false, "error": {"message": "...", "code": "..."}}`.
+
+```json
+{"id": 1, "cmd": "ping"}
+{"id": 2, "cmd": "ui.tree"}
+{"id": 3, "cmd": "ui.click", "params": {"id": "close_btn"}}
+{"id": 4, "cmd": "lua.eval", "params": {"code": "return get_window_size()"}}
+```
+
+Commands: `ping`/`status`, `script.load` (`params.path`), `script.reload`,
+`script.unload`, `lua.eval` (`params.code`), `ui.tree`, `ui.find`, `ui.click`,
+`ui.hover`, `ui.focus`, `ui.type`, `ui.set_text`, `input.mouse_move`,
+`input.mouse_button`, `input.click`, `input.key`, `input.text`,
+`frame.wait`, `clock.get`/`clock.set`/`clock.advance`/`clock.reset`,
+`log.tail`, `log.clear`, `screenshot` (`params.filename`), `hooks.list`,
+`options.get`/`options.set`, `game.state` — plus aliases and a few extras
+(e.g. `help`, `ui.get_text`/`ui.set_value`, `ui.right_click`, `frame.now`);
+send `{"cmd": "help"}` for the full list. The Lua side lives in
+`toriui/agent.lua`. This is a local, stdio-only dev/testing channel —
+it binds no network socket — but treat any build with `--agent`
+enabled as a developer build.
+
+## Compatibility
+
+- Do not modify the shipped `system/` scripts; put custom code in your
+  own file under `data/script/`.
+- Never rename or remove existing `UIElement` options/APIs; the facade
+  and agent APIs above are additive and backwards compatible.
