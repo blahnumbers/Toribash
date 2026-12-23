@@ -275,25 +275,28 @@ local function resolve_element(id)
 	return find_fallback(id)
 end
 
--- Try, in order: UIElement.<name>(id, ...), UIElement.<name>(elem, ...),
--- elem:<name>(...). Returns the call's results, or raises via fail().
+-- Try the element's own instance method first (widgets in toriui/ui.lua
+-- override getText/getValue/setValue/setText), then fall back to the
+-- element-class APIs: UIElement.<name>(id, ...), UIElement.<name>(elem, ...).
 local function call_element_op(op_name, id, ...)
 	local nargs = select("#", ...)
 	local args = { ... }
 	local elem_class = get_ui_element_class()
-	local elem = nil
-	local function resolve_lazy()
-		if (elem == nil) then
-			elem = resolve_element(id)
+	local resolved = resolve_element(id)
+	if (resolved ~= nil) then
+		local own = rawget(resolved, op_name)
+		if (type(own) == "function") then
+			local ok, result = pcall(function() return own(resolved, unpack(args, 1, nargs)) end)
+			if (ok) then
+				return result
+			end
 		end
-		return elem
 	end
 	if (elem_class ~= nil and type(elem_class[op_name]) == "function") then
 		local ok, result = pcall(function() return elem_class[op_name](id, unpack(args, 1, nargs)) end)
 		if (ok) then
 			return result
 		end
-		local resolved = resolve_lazy()
 		if (resolved ~= nil) then
 			local ok2, result2 = pcall(function() return elem_class[op_name](resolved, unpack(args, 1, nargs)) end)
 			if (ok2) then
@@ -301,7 +304,6 @@ local function call_element_op(op_name, id, ...)
 			end
 		end
 	end
-	local resolved = resolve_lazy()
 	if (resolved == nil) then
 		fail("UIElement not found: " .. tostring(id))
 	end
@@ -440,6 +442,12 @@ commands["status"] = function(params)
 		lastScript = state.lastScript,
 		clock = clock_now(),
 	}
+	if (_G.agent_test_mode ~= nil) then
+		local ok_test, active = pcall(agent_test_mode)
+		result.testMode = ok_test and active == true or false
+	else
+		result.testMode = false
+	end
 	local ok_mobile, mobile = pcall(function() return is_mobile() end)
 	if (ok_mobile) then
 		result.mobile = mobile
@@ -494,6 +502,53 @@ commands["script.unload"] = function(params)
 	local unloaded = state.lastScript
 	state.lastScript = nil
 	return { unloaded = unloaded }
+end
+
+commands["quit"] = function(params)
+	local code = params.code
+	if (code == nil) then
+		code = 0
+	end
+	if (type(code) ~= "number") then
+		fail("invalid parameter: code (must be a number)")
+	end
+	code = math.floor(code)
+	if (_G.agent_request_quit == nil) then
+		fail("agent_request_quit native is not available")
+	end
+	local ok, err = pcall(agent_request_quit, code)
+	if (not ok) then
+		fail(err)
+	end
+	return { quitting = true, code = code }
+end
+commands["app.quit"] = commands["quit"]
+
+commands["window.size"] = function(params)
+	if (_G.get_window_size == nil) then
+		fail("get_window_size native is not available")
+	end
+	local ok, w, h, rw, rh = pcall(get_window_size)
+	if (not ok) then
+		fail(w)
+	end
+	return { width = w, height = h, rawWidth = rw, rawHeight = rh }
+end
+
+commands["window.resize"] = function(params)
+	local width = math.floor(require_number(params, "width"))
+	local height = math.floor(require_number(params, "height"))
+	if (_G.set_window_size == nil) then
+		fail("set_window_size native is not available")
+	end
+	local ok, result, err = pcall(set_window_size, width, height)
+	if (not ok) then
+		fail(result)
+	end
+	if (result == false) then
+		fail(err or "failed to resize window")
+	end
+	return { resized = true, width = width, height = height }
 end
 
 commands["lua.eval"] = function(params)
@@ -637,6 +692,119 @@ commands["ui.focus"] = function(params)
 		return true
 	end
 	return result
+end
+
+local function ui_scroll(params)
+	local id = require_string(params, "id")
+	local elem = resolve_element(id)
+	if (elem == nil) then
+		fail("UIElement not found: " .. tostring(id))
+	end
+	local value
+	if (params.offset ~= nil) then
+		if (type(elem.setScroll) ~= "function") then
+			fail("element does not support scrolling: " .. tostring(id))
+		end
+		local ok, res = pcall(function() return elem:setScroll(require_number(params, "offset"), true) end)
+		if (not ok) then
+			fail(res)
+		end
+		value = res
+	else
+		if (type(elem.scrollBy) ~= "function") then
+			fail("element does not support scrolling: " .. tostring(id))
+		end
+		local delta = params.delta
+		if (delta == nil) then
+			delta = 1
+		end
+		if (type(delta) ~= "number") then
+			fail("invalid parameter: delta (must be a number)")
+		end
+		local ok, res = pcall(function() return elem:scrollBy(delta, true) end)
+		if (not ok) then
+			fail(res)
+		end
+		value = res
+	end
+	local maxScroll = nil
+	if (type(elem.getMaxScroll) == "function") then
+		local ok, res = pcall(function() return elem:getMaxScroll() end)
+		if (ok) then
+			maxScroll = res
+		end
+	end
+	return { scroll = value, maxScroll = maxScroll }
+end
+commands["ui.scroll"] = ui_scroll
+
+local function ui_set_open(params, opening)
+	local id = require_string(params, "id")
+	local elem = resolve_element(id)
+	if (elem == nil) then
+		fail("UIElement not found: " .. tostring(id))
+	end
+	local methods
+	if (opening) then
+		methods = { "openList", "open", "showTooltip", "show" }
+	else
+		methods = { "closeList", "close", "hideTooltip", "hide" }
+	end
+	for _, name in ipairs(methods) do
+		if (type(elem[name]) == "function") then
+			local ok, res = pcall(function() return elem[name](elem) end)
+			if (not ok) then
+				fail(res)
+			end
+			return true
+		end
+	end
+	fail("element does not support " .. (opening and "open" or "close") .. ": " .. tostring(id))
+end
+commands["ui.open"] = function(params) return ui_set_open(params, true) end
+commands["ui.close"] = function(params) return ui_set_open(params, false) end
+
+commands["ui.select"] = function(params)
+	local id = require_string(params, "id")
+	local elem = resolve_element(id)
+	if (elem == nil) then
+		fail("UIElement not found: " .. tostring(id))
+	end
+	local fire = params.fire ~= false
+	local index = params.index
+	if (index == nil) then
+		index = params.selectedIndex
+	end
+	if (index ~= nil) then
+		if (type(index) ~= "number") then
+			fail("invalid parameter: index (must be a number)")
+		end
+		if (type(elem.selectIndex) == "function") then
+			local ok, res = pcall(function() return elem:selectIndex(math.floor(index), fire) end)
+			if (not ok) then
+				fail(res)
+			end
+			return res
+		elseif (type(elem.setSelectedIndex) == "function") then
+			local ok, res = pcall(function() return elem:setSelectedIndex(math.floor(index), fire) end)
+			if (not ok) then
+				fail(res)
+			end
+			return res
+		end
+		fail("element does not support index selection: " .. tostring(id))
+	end
+	if (params.value == nil) then
+		fail("missing parameter: value or index")
+	end
+	if (type(elem.setValue) ~= "function") then
+		fail("element does not support selection: " .. tostring(id))
+	end
+	local ok, res = pcall(function() return elem:setValue(params.value, fire) end)
+	if (not ok) then
+		fail(res)
+	end
+	return res
 end
 
 local function ui_type_text(params)

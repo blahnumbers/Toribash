@@ -70,3 +70,9 @@ if failed > 0 then
 else
 	echo("[uitest] " .. T.report())
 end
+
+-- `--test <script>` runs this in test mode: report the result and exit with
+-- code 0 (all passed) or 1 (failures) instead of staying open.
+if (type(_G.agent_test_mode) == "function" and _G.agent_test_mode()) then
+	T.finish(passed, failed)
+end

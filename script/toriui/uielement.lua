@@ -143,6 +143,160 @@ _G.UIElementTextureIndex = _G.UIElementTextureIndex or 0
 -- Default texture that will be used for fallback by `UIElement:updateTexture()`
 _G.UIElementDefaultTexture = "../textures/menu/logos/toribash.tga"
 
+-- Per-globalid root cache used by drawVisuals() instead of scanning all of
+-- UIElementManager on every draw call.
+_G.UIElementRootsByGlobalId = _G.UIElementRootsByGlobalId or {}
+
+-- Text measurement cache (keyed by font + string); cleared on resolution
+-- changes / graphics reload.
+local _stringLengthCache = {}
+local _stringLengthCacheCount = 0
+local function cachedStringLength(str, font)
+	local s = tostring(str)
+	local f = font or FONTS.MEDIUM
+	local key = f .. "\0" .. s
+	local cached = _stringLengthCache[key]
+	if (cached ~= nil) then
+		return cached
+	end
+	local value = get_string_length(s, f)
+	if (type(value) == "number") then
+		if (_stringLengthCacheCount >= 4096) then
+			_stringLengthCache = {}
+			_stringLengthCacheCount = 0
+		end
+		_stringLengthCache[key] = value
+		_stringLengthCacheCount = _stringLengthCacheCount + 1
+	else
+		return value
+	end
+	return _stringLengthCache[key]
+end
+
+local function clearStringLengthCache()
+	_stringLengthCache = {}
+	_stringLengthCacheCount = 0
+end
+
+-- Indexed list helpers. Elements remember their position in each global
+-- handler/manager list so activate/deactivate/kill can remove without a
+-- full-list scan. Re-indexing after removal preserves hit-test and draw order.
+local function listIndexOf(list, elem, indexField)
+	local idx = elem[indexField]
+	if (type(idx) == "number" and list[idx] == elem) then
+		return idx
+	end
+	-- Fallback for elements inserted directly into a list by external code.
+	for i = 1, #list do
+		if (list[i] == elem) then
+			elem[indexField] = i
+			return i
+		end
+	end
+	elem[indexField] = nil
+	return nil
+end
+
+local function listInsert(list, elem, indexField)
+	local idx = elem[indexField]
+	if (type(idx) == "number" and list[idx] == elem) then
+		return idx
+	end
+	local n = #list + 1
+	list[n] = elem
+	elem[indexField] = n
+	return n
+end
+
+local function listRemove(list, elem, indexField)
+	local idx = elem[indexField]
+	if (type(idx) ~= "number" or list[idx] ~= elem) then
+		idx = nil
+		for i = 1, #list do
+			if (list[i] == elem) then
+				idx = i
+				break
+			end
+		end
+		if (idx == nil) then
+			elem[indexField] = nil
+			return false
+		end
+	end
+	table.remove(list, idx)
+	-- Later elements may now have stale index hints; they are validated and
+	-- lazily repaired on their next removal, avoiding an O(n) Lua reindex pass.
+	elem[indexField] = nil
+	return true
+end
+
+local function markSubtreeDirty(node)
+	node.__subtreeDirty = true
+	if (node.parent ~= nil) then
+		node.__positionDirty = true
+	end
+	for _, v in ipairs(node.child) do
+		markSubtreeDirty(v)
+	end
+end
+
+local function addRootToCache(root)
+	local cache = UIElementRootsByGlobalId[root.globalid]
+	if (cache == nil) then
+		cache = {}
+		UIElementRootsByGlobalId[root.globalid] = cache
+	end
+	local idx = #cache + 1
+	cache[idx] = root
+	root.__rootCacheGlobalId = root.globalid
+	root.__rootCacheIndex = idx
+end
+
+local function removeRootFromCache(root)
+	local gid = root.__rootCacheGlobalId or root.globalid
+	local cache = UIElementRootsByGlobalId[gid]
+	if (cache == nil) then
+		return false
+	end
+	local idx = root.__rootCacheIndex
+	if (type(idx) ~= "number" or cache[idx] ~= root) then
+		idx = nil
+		for i = 1, #cache do
+			if (cache[i] == root) then
+				idx = i
+				break
+			end
+		end
+		if (idx == nil) then
+			root.__rootCacheIndex = nil
+			root.__rootCacheGlobalId = nil
+			return false
+		end
+	end
+	table.remove(cache, idx)
+	for i = idx, #cache do
+		cache[i].__rootCacheIndex = i
+	end
+	root.__rootCacheIndex = nil
+	root.__rootCacheGlobalId = nil
+	return true
+end
+
+local function getRootsForGlobalId(globalid)
+	local cache = UIElementRootsByGlobalId[globalid]
+	if (cache == nil) then
+		cache = {}
+		UIElementRootsByGlobalId[globalid] = cache
+		for _, v in ipairs(UIElementManager) do
+			if (v.parent == nil and v.globalid == globalid) then
+				addRootToCache(v)
+			end
+		end
+		cache = UIElementRootsByGlobalId[globalid]
+	end
+	return cache
+end
+
 if (not UIElement) then
 	---@class UIElementSize
 	---@field w number
@@ -853,6 +1007,11 @@ function UIElement.new(_self, o)
 		elem.uiColor = o.parent.uiColor
 		elem.uiShadowColor = o.parent.uiShadowColor
 		table.insert(elem.parent.child, elem)
+		local parentLink = elem.parent
+		while (parentLink ~= nil) do
+			parentLink.__subtreeDirty = true
+			parentLink = parentLink.parent
+		end
 		if (o.parent.viewport) then
 			elem.pos.x = _posX
 			elem.pos.y = _posY
@@ -948,13 +1107,13 @@ function UIElement.new(_self, o)
 			end
 		---@diagnostic disable-next-line: duplicate-set-field
 		elem.keyUp = function(key) elem:textfieldKeyUp(key) end
-		table.insert(UIKeyboardHandler, elem)
+		listInsert(UIKeyboardHandler, elem, "__keyboardIndex")
 	end
 	if (o.toggle) then
 		elem.toggle = o.toggle
 		---@diagnostic disable-next-line: duplicate-set-field
 		elem.keyUp = function(key) elem:textfieldKeyUp(key) end
-		table.insert(UIKeyboardHandler, elem)
+		listInsert(UIKeyboardHandler, elem, "__keyboardIndex")
 	end
 	if (o.innerShadow and o.shadowColor) then
 		if (type(o.shadowColor[1]) == "table") then
@@ -994,11 +1153,11 @@ function UIElement.new(_self, o)
 		elem.upSound = o.upSound
 		elem.downSound = o.downSound
 		elem.pressedPos = { x = 0, y = 0 }
-		table.insert(UIMouseHandler, elem)
+		listInsert(UIMouseHandler, elem, "__mouseIndex")
 	end
 	if (o.keyboard) then
 		elem.permanentListener = o.permanentListener
-		table.insert(UIKeyboardHandler, elem)
+		listInsert(UIKeyboardHandler, elem, "__keyboardIndex")
 	end
 
 	-- Optional callbacks supplied directly in options (additive).
@@ -1015,7 +1174,8 @@ function UIElement.new(_self, o)
 
 	---Only add root elements to UIElementManager to decrease table traversal speed
 	if (elem.parent == nil) then
-		table.insert(UIElementManager, elem)
+		listInsert(UIElementManager, elem, "__managerIndex")
+		addRootToCache(elem)
 	end
 
 	-- Display is enabled by default, comment this out to disable
@@ -1023,7 +1183,7 @@ function UIElement.new(_self, o)
 		--table.insert(UIViewportManager, elem)
 	else
 		UIVisualManager[elem.globalid] = UIVisualManager[elem.globalid] or { }
-		table.insert(UIVisualManager[elem.globalid], elem)
+		listInsert(UIVisualManager[elem.globalid], elem, "__visualIndex")
 	end
 
 	-- Force update global x/y pos when spawning element
@@ -1685,7 +1845,7 @@ local function _focusElement(elem)
 		if (v == elem) then member = true break end
 	end
 	if (elem.textfield or elem.toggle or elem.keyboard or member) then
-		if (not member) then table.insert(UIKeyboardHandler, elem) end
+		if (not member) then listInsert(UIKeyboardHandler, elem, "__keyboardIndex") end
 		elem.keyboard = true
 	end
 	if (elem.textfield and type(_G.disable_camera_movement) == "function") then
@@ -2047,7 +2207,7 @@ function UIElement:makeScrollBar(listHolder, listElements, toReload, posShift, s
 
 	if (not self.isScrollBar) then
 		self.isScrollBar = true
-		table.insert(UIScrollbarHandler, self)
+		listInsert(UIScrollbarHandler, self, "__scrollIndex")
 	end
 
 	local barScroller = self:addChild({})
@@ -2346,19 +2506,14 @@ function UIElement:kill(childOnly)
 
 	self:hide(true)
 	if (self.isScrollBar) then
-		for i,v in ipairs(UIScrollbarHandler) do
-			if (self == v) then
-				table.remove(UIScrollbarHandler, i)
-				break
-			end
-		end
+		listRemove(UIScrollbarHandler, self, "__scrollIndex")
 	end
 	if (self.bgImage) then self:updateImage(nil) end
-	for i,v in ipairs(UIElementManager) do
-		if (self == v) then
-			table.remove(UIElementManager, i)
-			break
-		end
+	if (self.__managerIndex ~= nil) then
+		listRemove(UIElementManager, self, "__managerIndex")
+	end
+	if (self.__rootCacheGlobalId ~= nil) then
+		removeRootFromCache(self)
 	end
 
 	-- Unregister user id and safely remove from handler lists if still present
@@ -2366,15 +2521,11 @@ function UIElement:kill(childOnly)
 	if (self.id ~= nil and UIElement._byId ~= nil and UIElement._byId[self.id] == self) then
 		UIElement._byId[self.id] = nil
 	end
-	if (UIMouseHandler) then
-		for i = #UIMouseHandler, 1, -1 do
-			if (UIMouseHandler[i] == self) then table.remove(UIMouseHandler, i) break end
-		end
+	if (self.__mouseIndex ~= nil) then
+		listRemove(UIMouseHandler, self, "__mouseIndex")
 	end
-	if (UIKeyboardHandler) then
-		for i = #UIKeyboardHandler, 1, -1 do
-			if (UIKeyboardHandler[i] == self) then table.remove(UIKeyboardHandler, i) break end
-		end
+	if (self.__keyboardIndex ~= nil) then
+		listRemove(UIKeyboardHandler, self, "__keyboardIndex")
 	end
 
 	self.destroyed = true
@@ -2383,13 +2534,24 @@ end
 
 ---Updates position for all children of current UIElement
 function UIElement:updatePos()
-	if (self.parent) then
+	if (self.parent and self.__positionDirty) then
 		self:updateChildPos()
 	end
-	if (self.viewport) then return end
-	for _, v in ipairs(self.child) do
-		v:updatePos()
+	if (not self.__subtreeDirty or self.viewport) then
+		return
 	end
+	local children = self.child
+	local anyDirty = false
+	for i = 1, #children do
+		local v = children[i]
+		if (v.__positionDirty or v.__subtreeDirty) then
+			v:updatePos()
+			if (v.__positionDirty or v.__subtreeDirty) then
+				anyDirty = true
+			end
+		end
+	end
+	self.__subtreeDirty = anyDirty
 end
 
 ---Clears text field data and resets index to 0
@@ -2603,7 +2765,6 @@ end
 ---*This method is non-recursive: any deactivated interactive children of this UIElement will remain as they are.*
 ---@param forceReload ?boolean Whether to override `noreloadInteractive` value set by previous `deactivate()` call
 function UIElement:activate(forceReload)
-	local num = nil
 	if (self.isactive) then
 		return
 	end
@@ -2613,19 +2774,15 @@ function UIElement:activate(forceReload)
 		self.noreloadInteractive = false
 	end
 
-	for i,v in ipairs(UIMouseHandler) do
-		if (self == v) then
-			num = i
-			break
-		end
-	end
-	if (not num) then
+	local mouseIdx = self.__mouseIndex
+	local hasMouse = type(mouseIdx) == "number" and UIMouseHandler[mouseIdx] == self
+	if (not hasMouse) then
 		if (self.interactive) then
 			self.hoverState = BTN_NONE
-			table.insert(UIMouseHandler, self)
+			listInsert(UIMouseHandler, self, "__mouseIndex")
 		end
 		if (self.keyboard) then
-			table.insert(UIKeyboardHandler, self)
+			listInsert(UIKeyboardHandler, self, "__keyboardIndex")
 		end
 		self.isactive = true
 	end
@@ -2645,20 +2802,10 @@ function UIElement:deactivate(noreload)
 		self:disableMenuKeyboard()
 	end
 	if (self.interactive) then
-		for i,v in ipairs(UIMouseHandler) do
-			if (self == v) then
-				table.remove(UIMouseHandler, i)
-				break
-			end
-		end
+		listRemove(UIMouseHandler, self, "__mouseIndex")
 	end
 	if (self.keyboard) then
-		for i,v in ipairs(UIKeyboardHandler) do
-			if (self == v) then
-				table.remove(UIKeyboardHandler, i)
-				break
-			end
-		end
+		listRemove(UIKeyboardHandler, self, "__keyboardIndex")
 	end
 end
 
@@ -2711,7 +2858,6 @@ end
 ---@param forceReload ?boolean Whether to override `noreload` value set by previous `hide()` calls
 ---@return boolean
 function UIElement:show(forceReload)
-	local num = nil
 	local viewport = (self.viewport or (self.parent and self.parent.viewport)) and true or false
 
 	if (self.noreload and not forceReload) then
@@ -2720,16 +2866,17 @@ function UIElement:show(forceReload)
 		self.noreload = nil
 	end
 
-	for i,v in ipairs(UIVisualManager[self.globalid]) do
-		if (self == v) then
-			num = i
-			break
-		end
+	local list = UIVisualManager[self.globalid]
+	local existingIdx = self.__visualIndex
+	local present = type(existingIdx) == "number" and list ~= nil and list[existingIdx] == self
+	if (not present and list ~= nil and self.displayed) then
+		present = listIndexOf(list, self, "__visualIndex") ~= nil
 	end
-
-	if (not num) then
+	if (not present) then
 		if (not viewport) then
-			table.insert(UIVisualManager[self.globalid], self)
+			list = list or {}
+			UIVisualManager[self.globalid] = list
+			listInsert(list, self, "__visualIndex")
 		end
 		if (self.interactive or self.keyboard) then
 			self:activate()
@@ -2765,11 +2912,8 @@ function UIElement:hide(noreload)
 		self:deactivate()
 	end
 
-	for i,v in ipairs(UIVisualManager[self.globalid]) do
-		if (self == v) then
-			table.remove(UIVisualManager[self.globalid], i)
-			break
-		end
+	if (self.__visualIndex ~= nil and UIVisualManager[self.globalid] ~= nil) then
+		listRemove(UIVisualManager[self.globalid], self, "__visualIndex")
 	end
 	self.displayed = false
 end
@@ -2947,10 +3091,10 @@ function UIElement:textfieldKeyDown(key)
 		local newLineIdx = key == 273 and lineIdx - 1 or lineIdx + 1
 		local newLineTextIdx = 0
 		if (self.textfieldindex ~= indicesFixed[lineIdx] and indicesFixed[newLineIdx + 1] - indicesFixed[newLineIdx] > 1) then
-			local textLen = get_string_length(utf8.safe_sub(self.dispstr[lineIdx], 0, self.textfieldindex - self.strindices[lineIdx]), 4)
+			local textLen = cachedStringLength(utf8.safe_sub(self.dispstr[lineIdx], 0, self.textfieldindex - self.strindices[lineIdx]), 4)
 			local len = utf8.safe_len(utf8.gsub(self.dispstr[newLineIdx], "\n$", ""))
 			for i = 1, len do
-				if (get_string_length(utf8.safe_sub(self.dispstr[newLineIdx], 0, i), 4) - get_string_length(utf8.safe_sub(self.dispstr[newLineIdx], i, i), 4) * 0.5 > textLen) then
+				if (cachedStringLength(utf8.safe_sub(self.dispstr[newLineIdx], 0, i), 4) - cachedStringLength(utf8.safe_sub(self.dispstr[newLineIdx], i, i), 4) * 0.5 > textLen) then
 					break
 				end
 				newLineTextIdx = i
@@ -3179,6 +3323,7 @@ function UIElement.drawHooks()
 		local safe_x, safe_y, safe_w, safe_h = get_window_safe_size()
 		SAFE_X = math.max(safe_x, WIN_W - safe_w - safe_x)
 		SAFE_Y = math.max(safe_y, WIN_H - safe_h - safe_y)
+		clearStringLengthCache()
 		local maxHdpi = get_maximum_dpi_scale()
 		if (get_option("highdpi") > maxHdpi) then
 			set_graphics_option(8, maxHdpi)
@@ -3602,7 +3747,18 @@ function UIElement:uiText(input, x, y, font, align, scale, angle, shadow, col1, 
 
 	local str, indices
 	if (check) then
-		str, indices = textAdapt(input, font, scale, self.size.w - x - x2, true, textfield, self.textfieldsingleline, self.textfieldindex, self.textfieldcursorlen)
+		local adaptKey = tostring(input) .. "\0" .. tostring(font) .. "\0" .. tostring(scale)
+			.. "\0" .. tostring(self.size.w - x - x2) .. "\0" .. tostring(textfield)
+			.. "\0" .. tostring(self.textfieldsingleline) .. "\0" .. tostring(self.textfieldindex)
+			.. "\0" .. tostring(self.textfieldcursorlen)
+		if (self._adaptCheckKey == adaptKey and self._adaptCheckStr ~= nil) then
+			str, indices = self._adaptCheckStr, self._adaptCheckIndices
+		else
+			str, indices = textAdapt(input, font, scale, self.size.w - x - x2, true, textfield, self.textfieldsingleline, self.textfieldindex, self.textfieldcursorlen)
+			self._adaptCheckKey = adaptKey
+			self._adaptCheckStr = str
+			self._adaptCheckIndices = indices
+		end
 	else
 		if (self.str == input) then
 			str = self.dispstr
@@ -3632,7 +3788,7 @@ function UIElement:uiText(input, x, y, font, align, scale, angle, shadow, col1, 
 	for i = self.startLine, #str do
 		local xPos = x + self.pos.x
 		local yPos = y + self.pos.y
-		local strlen = get_string_length(str[i], font) * scale
+		local strlen = cachedStringLength(str[i], font) * scale
 		if ((align + 2) % 3 == 0) then
 			xPos = xPos + (self.size.w - x - x2 - strlen) / 2
 		elseif ((align + 1) % 3 == 0) then
@@ -3990,7 +4146,7 @@ _G.textAdapt = function(str, font, scale, maxWidth, check, textfield, singleLine
 
 	if (textfield and singleLine) then
 		cursorLen = cursorLen or 0
-		local strlen = get_string_length(str, font) * scale
+		local strlen = cachedStringLength(str, font) * scale
 		local len = utf8.safe_len(str)
 		local startOffset, endOffset = 0, 0
 		while (strlen > maxWidth and str ~= "") do
@@ -4001,7 +4157,7 @@ _G.textAdapt = function(str, font, scale, maxWidth, check, textfield, singleLine
 				startOffset = startOffset + 1
 				str = utf8.safe_sub(str, 2)
 			end
-			strlen = get_string_length(str, font) * scale
+			strlen = cachedStringLength(str, font) * scale
 		end
 		return { str }, { startOffset, startOffset + utf8.safe_len(str) }
 	end
@@ -4017,7 +4173,7 @@ _G.textAdapt = function(str, font, scale, maxWidth, check, textfield, singleLine
 			local _, words = string.gsub(word, "%s", "")
 			while (words > 0) do
 				local checkword = string.gsub(word, "%s*$", "")
-				if (checkword ~= word and get_string_length(checkword, font) * scale > maxWidth) then
+				if (checkword ~= word and cachedStringLength(checkword, font) * scale > maxWidth) then
 					local pos = string.find(word, "%s")
 					if (pos == utf8.safe_len(word)) then
 						break
@@ -4029,7 +4185,7 @@ _G.textAdapt = function(str, font, scale, maxWidth, check, textfield, singleLine
 			end
 			while (utf8.safe_len(word) > 0) do
 				local checkword = string.gsub(word, "%s*$", "")
-				if (get_string_length(checkword, font) * scale > maxWidth) then
+				if (cachedStringLength(checkword, font) * scale > maxWidth) then
 					word = utf8.safe_sub(word, 1, utf8.safe_len(word) - 1)
 				else
 					break
@@ -4037,7 +4193,7 @@ _G.textAdapt = function(str, font, scale, maxWidth, check, textfield, singleLine
 			end
 		end
 
-		if ((get_string_length(newStr .. word, font) * scale > maxWidth or newline) and newStr ~= "") then
+		if ((cachedStringLength(newStr .. word, font) * scale > maxWidth or newline) and newStr ~= "") then
 			table.insert(destStr, newStr)
 			table.insert(destIdx, destIdx[#destIdx] + utf8.safe_len(newStr))
 			newStr = word

@@ -370,6 +370,7 @@ function UIElement3D.new(_self, o)
 	end
 	if (o.interactive) then
 		elem.interactive = o.interactive
+		elem.__mouseIndex = #UIMouseHandler + 1
 		table.insert(UIMouseHandler, elem)
 	end
 	if (o.hoverSound) then

@@ -13,7 +13,7 @@
 --   T.runAll({
 --       name_field = function() ... end,
 --       { name = "toggle flips", fn = function() ... end },
---   })
+--   }, { exit = true })      -- optional: sends the result to --test exit code
 --   echo(T.report())          -- or inspect T.results directly
 --   T.dump()                  -- JSON snapshot of the element tree
 --
@@ -309,7 +309,28 @@ function T.run(name, fn)
 	return false, errStr
 end
 
-function T.runAll(tests)
+---Requests game exit with a pass/fail exit code via the --test runner
+---natives (`agent_report_result`). Returns the exit code, or nil when the
+---natives are unavailable (e.g. headless/plain Lua).
+function T.finish(passed, failed)
+	passed = tonumber(passed) or 0
+	failed = tonumber(failed) or 0
+	if (type(_G.agent_report_result) == "function") then
+		if (type(_G.agent_test_mode) == "function") then
+			local okMode, active = pcall(_G.agent_test_mode)
+			if (not okMode or not active) then
+				return nil
+			end
+		end
+		local ok, code = pcall(_G.agent_report_result, passed, failed)
+		if (ok) then
+			return code
+		end
+	end
+	return nil
+end
+
+function T.runAll(tests, opts)
 	if (type(tests) ~= "table") then
 		error("T.runAll(tests) requires an array or name->fn map", 2)
 	end
@@ -346,6 +367,9 @@ function T.runAll(tests)
 	end
 
 	logLine("[uitest] " .. tostring(passed) .. " passed, " .. tostring(failed) .. " failed")
+	if (type(opts) == "table" and (opts.exit or opts.exitOnComplete or opts.quit)) then
+		T.finish(passed, failed)
+	end
 	return passed, failed
 end
 

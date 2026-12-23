@@ -80,13 +80,43 @@ Conventions:
   `scope:button(opts)` (`onClick`), `scope:textInput(opts)`
   (`value`/`text`, `onChange`, `onEnter`),
   `scope:toggle(opts)` / `scope:checkbox(opts)` (boolean `value`,
-  `onChange`), and `scope:create(elementOpts)` / `scope:element(opts)`
-  for a raw `UIElement`. Extra options are passed through to
-  `UIElement.new` (see UIELEMENT.md).
+  `onChange`), `scope:slider(opts)` (`min`, `max`, `step`, `value`,
+  `onChange`; `:increment()`/`:decrement()`/`:setRange()`),
+  `scope:dropdown(opts)` / `scope:select(opts)` (`options` = strings or
+  `{ value, label, id, disabled }`, `value`, `placeholder`, `onChange`;
+  `:openList()`/`:closeList()`/`:isOpen()`/`:selectIndex(i, fire)`),
+  `scope:list(opts)` / `scope:scrollList(opts)` / `scope:listView(opts)`
+  (`items`, `rowHeight`, `padding`, `onSelect(value, index, elem)`,
+  `onChange(value, elem)`; vertical scrolling with mouse wheel,
+  `:scrollBy(n)`, `:setScroll(n)`, `:scrollToItem(i)`, `:getScroll()`,
+  `:getMaxScroll()`), `scope:modal(opts)` (`title`, `message`, `open`,
+  `closeOnBackdrop`, `:open()`/`:close()`/`:isOpen()`/`:cleanup()`,
+  `modal.backdrop`), `scope:confirm(opts)` (`confirmText`,
+  `cancelText`, `onConfirm`, `onCancel`, button ids `id.."__confirm"`
+  and `id.."__cancel"`), `scope:tooltip(opts)` (`text`, `target`
+  element/id, `:showTooltip()`/`:hideTooltip()`/`:setText()`;
+  auto-shows while an interactive target is hovered/focused),
+  `scope:window(opts)` (`title`, `draggable` default true, `showClose`,
+  `onMove`, `onClose`; drag to move, `:open()`/`:close()`/`:setTitle()`),
+  and `scope:create(elementOpts)` / `scope:element(opts)` for a raw
+  `UIElement`. Extra options are passed through to `UIElement.new` (see
+  UIELEMENT.md). Widgets support `:getValue()`/`:setValue(v, fire?)` and
+  `:getText()`/`:setText(text)` for inspection and automation.
 - `scope:addHook(event, fn, name?)` registers a hook that `cleanup()`
   removes; `scope:cleanup()` kills all elements and hooks of the scope.
 - Layout helpers: `scope:center(elem)`,
-  `scope:layoutColumn(elems, opts)`, `scope:layoutRow(elems, opts)`.
+  `scope:layoutColumn(elems, opts)`, `scope:layoutRow(elems, opts)`,
+  `scope:layoutStack(elems, opts)` (overlap), `scope:layoutWrap(elems,
+  opts)` (flow rows), `scope:layoutGrid(elems, opts)` (`columns`/`cols`,
+  `cellW`/`cellH` or `w`/`h` area, `gap`, `padding`, `align`, `valign`,
+  `stretch`), `scope:autoSize(elem, opts)` (fit to children + padding),
+  `scope:anchor(elem, spec)` (`left`/`right`/`top`/`bottom`/`centerX`/
+  `centerY`/`width`/`height`/`x`/`y`, re-applied on `resolution_changed`),
+  and `scope:safeArea()` (returns `{x, y, w, h}`). The same helpers
+  exist as `UI.*` functions (`UI.anchorElement`, etc.) for low-level use.
+- Copy-ready examples live in `data/script/toriui/examples/`:
+  `basic_panel.lua`, `window_list.lua`, `confirm_dialog.lua`, and
+  `test_panel.lua` (for `--test`).
 - Input over the new menu: the engine normally lets only main-menu
   elements (`globalid == TB_MENU_MAIN_GLOBALID`) receive pointer input
   while `TB_MENU_MAIN_ISOPEN == 1`. Scope-created elements set
@@ -128,10 +158,14 @@ Notes: `pos`/`size`/`shift` accept array (`{x, y}`) or named
 (`{x = 1, y = 2}` / `{w = 1, h = 2}`) forms; negative positions are
 relative to the parent's right/bottom edge; unknown options are
 rejected when the strict flag is on (next section). For text fields,
-sliders, dropdowns and toggles, prefer the existing helpers
+sliders, dropdowns and toggles, prefer the facade or the existing helpers
 `TBMenu:spawnTextField2()`, `TBMenu:spawnSlider2()`,
 `TBMenu:spawnDropdown()`, `TBMenu:spawnToggle2()` (see
 [MENU_MANAGER.md](MENU_MANAGER.md)) unless the facade covers your case.
+Low-level interactive elements can set `alwaysReceiveInput = true` (or
+call `elem:setAlwaysReceiveInput(true)`) to keep receiving pointer input
+while the new main menu is open; scope-created elements enable it by
+default.
 
 ## Finding & controlling UI
 
@@ -177,6 +211,14 @@ elements — check the return value instead of assuming the handler ran.
 
   Use `T.waitFrames(n, callback)` for checks that depend on a later frame
   (callbacks run asynchronously; they do not block).
+  For the in-game test runner, pass `{ exit = true }` as the second
+  argument to `T.runAll(tests, { exit = true })` (or call
+  `T.finish(passed, failed)` with the test counts):
+  under `--test` the game exits with code 0 when all tests pass and 1
+  when any fail or none ran. Without `--test`, `T.finish` is a no-op.
+  See `data/script/toriui/examples/test_panel.lua` and the headless
+  suite (`tests/lua/run.sh` / `make test-lua`; benchmark:
+  `tests/lua/bench_ui_perf.lua`).
   Check `uitest.lua` for exact signatures in your build.
 - Validation: unknown/mistyped option names are logged via `Files.LogError`
   (with a nearest-name suggestion, e.g. `bgcolor` → `bgColor`) and stored in
@@ -196,12 +238,17 @@ elements — check the return value instead of assuming the handler ran.
 
 Native C++ functions available to Lua 5.1 scripts are listed in
 [NATIVE_API.md](NATIVE_API.md) (generated from `src/lua_wrapper.cpp` /
-`src/lua_util.cpp`; regenerate with `python3 src/gen_lua_api.py`).
+`src/lua_util.cpp`; regenerate with `python3 src/gen_lua_api.py` or
+`make lua-api-docs`). New agent/test natives include
+`agent_request_quit([exit_code])`, `agent_report_result(passed, failed)`,
+`agent_test_mode()`, and `set_window_size(width, height)`.
 Frequently used ones: `set_color`, `draw_quad`, `draw_disk`,
 `draw_text_angle_scale`, `get_string_length`, `generate_font`,
 `load_texture`/`unload_texture`, `get_window_size` /
 `get_window_safe_size`, `get_option`/`set_option`, `get_world_state`,
-`get_game_rules`, `run_frames`, `screenshot`, `get_clock_real`.
+`get_game_rules`, `run_frames`, `screenshot` (creates `screenshots/`
+automatically; file content follows build/filetype, e.g. BMP when PNG
+screenshots are not compiled in), `get_clock_real`.
 `system/system_defines.lua` documents globals like `FONTS`, `ARG`,
 `WIN_W`/`WIN_H` and hook names. Note `add_hook` is provided by Lua
 startup code, not the native registry.
@@ -217,6 +264,9 @@ command-line arguments) with:
 ```sh
 /path/to/toribash --agent --script myscript.lua
 # also: --script=myscript.lua, or env TORIBASH_AGENT=1 / TORIBASH_SCRIPT=...
+# test runner (implies --agent + script + test mode):
+/path/to/toribash --test myscript.lua
+# also: --test=myscript.lua, or env TORIBASH_TEST=1 TORIBASH_SCRIPT=myscript.lua
 ```
 
 With `--agent`, the game speaks JSON-lines over stdio (stdin = requests,
@@ -233,18 +283,29 @@ accepted for `cmd`); responses:
 {"id": 4, "cmd": "lua.eval", "params": {"code": "return get_window_size()"}}
 ```
 
-Commands: `ping`/`status`, `script.load` (`params.path`), `script.reload`,
-`script.unload`, `lua.eval` (`params.code`), `ui.tree`, `ui.find`, `ui.click`,
-`ui.hover`, `ui.focus`, `ui.type`, `ui.set_text`, `input.mouse_move`,
-`input.mouse_button`, `input.click`, `input.key`, `input.text`,
-`frame.wait`, `clock.get`/`clock.set`/`clock.advance`/`clock.reset`,
-`log.tail`, `log.clear`, `screenshot` (`params.filename`), `hooks.list`,
-`options.get`/`options.set`, `game.state` — plus aliases and a few extras
-(e.g. `help`, `ui.get_text`/`ui.set_value`, `ui.right_click`, `frame.now`);
-send `{"cmd": "help"}` for the full list. The Lua side lives in
-`toriui/agent.lua`. This is a local, stdio-only dev/testing channel —
-it binds no network socket — but treat any build with `--agent`
-enabled as a developer build.
+Commands: `ping`/`status` (includes `testMode`), `script.load`
+(`params.path`), `script.reload`, `script.unload`, `lua.eval`
+(`params.code`), `ui.tree`, `ui.find`, `ui.click`, `ui.hover`,
+`ui.focus`, `ui.type`, `ui.text`/`ui.get_text`, `ui.set_text`,
+`ui.value`/`ui.get_value`, `ui.set_value`, `ui.state`, `ui.select`
+(`params.value` or `params.index`, `params.fire` default true),
+`ui.open`/`ui.close` (dropdowns, modals, windows, tooltips),
+`ui.scroll` (`params.delta` or `params.offset` for lists),
+`input.mouse_move`, `input.mouse_button`, `input.click`, `input.key`,
+`input.text`, `frame.wait`, `frame.now`, `clock.get`/`clock.set`/
+`clock.advance`/`clock.reset`, `log.tail`, `log.clear`, `screenshot`
+(`params.filename`), `window.size`, `window.resize` (`params.width`,
+`params.height`), `hooks.list`, `options.get`/`options.set`,
+`game.state`, `quit`/`app.quit` (`params.code` → process exit code) —
+plus aliases and extras (e.g. `help`, `ui.right_click`, `game.step`);
+send `{"cmd": "help"}` for the full list. `input.*` coordinates are logical
+UI coordinates (same space as `ui.tree` bounds) and dispatch through the
+same hook dispatcher as real input. `window.resize` uses the deferred
+resolution path (`dsResolutionDeferred`; the game reloads graphics/
+display on the next frame, which can unload script hooks like any normal
+resolution change). The Lua side lives in `toriui/agent.lua`. This is a
+local, stdio-only dev/testing channel — it binds no network socket — but
+treat any build with `--agent` enabled as a developer build.
 
 ## Compatibility
 
