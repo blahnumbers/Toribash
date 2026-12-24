@@ -22,12 +22,11 @@ copy-paste example. New scripts should prefer the
 `button`/`textInput`/`toggle`/`slider`/`dropdown`/`list` plus `modal`/
 `confirm`, `tooltip`, draggable `window`, and layout helpers like
 `layoutGrid`/`layoutWrap`/`layoutStack`/`anchor`/`autoSize`), falling
-back to low-level [UIElement](UIELEMENT.md) when needed. Tests can use
-**`tests/lua/support/toriui/uitest.lua`** (assertions plus find/click/type
-helpers and `--test` exit-code runs; installed into test runtimes by
-`tests/lua/run_ingame.py`), copy-ready examples live in
-`data/script/toriui/examples/`, tests live under `tests/lua/`, and native
-functions are listed in [NATIVE_API.md](NATIVE_API.md).
+back to low-level [UIElement](UIELEMENT.md) when needed. Copy-ready
+examples live in `data/script/toriui/examples/`, tests and test-only
+helpers live in the repository under `tests/lua/` (see
+`tests/lua/README.md`), and native functions are listed in
+[NATIVE_API.md](NATIVE_API.md).
 
 ## Documentation Files
 
@@ -54,11 +53,11 @@ functions are listed in [NATIVE_API.md](NATIVE_API.md).
 
 #### [Agent Guide](AGENT_GUIDE.md) & [Native API](NATIVE_API.md) - Scripting for Agents/LLMs
 
-- `toriui/ui.lua` facade (`UI.scope`, widgets including slider/dropdown/list/modal/confirm/tooltip/window, layout/anchors, auto cleanup) and test helpers under `tests/lua/support/toriui/` (installed into test runtimes by `tests/lua/run_ingame.py`; `--test` exit-code runner)
+- `toriui/ui.lua` facade (`UI.scope`, widgets including slider/dropdown/list/modal/confirm/tooltip/window, layout/anchors, auto cleanup)
 - Copy-ready examples in `data/script/toriui/examples/`
 - Element `id`s, tree introspection (`UIElement.find`/`getTree`/`dumpTree`) and synthetic actions (`:click()`, `:typeText()`, injectors)
 - Generated native C++ Lua function list ([NATIVE_API.md](NATIVE_API.md))
-- Dev-only stdio automation bridge (`--agent`/`--script`/`--test`, requires a `TB_TESTS` test build) and headless suite (`tests/lua/run.sh`)
+- Tests, in-game test runner and test-only automation helpers live in the repository under `tests/lua/` (see `tests/lua/README.md`)
 
 **Best for:** LLM/agent-authored UI scripts, automated UI testing
 

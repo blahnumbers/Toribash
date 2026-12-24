@@ -144,10 +144,27 @@ _G.UIElementTextureIndex = _G.UIElementTextureIndex or 0
 _G.UIElementDefaultTexture = "../textures/menu/logos/toribash.tga"
 
 -- Text measurement cache (keyed by font + string); cleared on resolution
--- changes / graphics reload.
+-- changes / graphics reload. The generation counter also invalidates
+-- per-element fit caches in uiText(), and replacing get_string_length (for
+-- example in tests) invalidates everything automatically.
 local _stringLengthCache = {}
 local _stringLengthCacheCount = 0
+local _stringLengthCacheGeneration = 0
+local _stringLengthCacheFunc = nil
+local function invalidateStringLengthCache()
+	_stringLengthCache = {}
+	_stringLengthCacheCount = 0
+	_stringLengthCacheGeneration = _stringLengthCacheGeneration + 1
+end
+local function currentStringLengthGeneration()
+	if (_stringLengthCacheFunc ~= get_string_length) then
+		_stringLengthCacheFunc = get_string_length
+		invalidateStringLengthCache()
+	end
+	return _stringLengthCacheGeneration
+end
 local function cachedStringLength(str, font)
+	currentStringLengthGeneration()
 	local s = tostring(str)
 	local f = font or FONTS.MEDIUM
 	local key = f .. "\0" .. s
@@ -158,8 +175,7 @@ local function cachedStringLength(str, font)
 	local value = get_string_length(s, f)
 	if (type(value) == "number") then
 		if (_stringLengthCacheCount >= 4096) then
-			_stringLengthCache = {}
-			_stringLengthCacheCount = 0
+			invalidateStringLengthCache()
 		end
 		_stringLengthCache[key] = value
 		_stringLengthCacheCount = _stringLengthCacheCount + 1
@@ -170,8 +186,8 @@ local function cachedStringLength(str, font)
 end
 
 local function clearStringLengthCache()
-	_stringLengthCache = {}
-	_stringLengthCacheCount = 0
+	_stringLengthCacheFunc = get_string_length
+	invalidateStringLengthCache()
 end
 
 -- Indexed list helpers. Elements remember their position in each global
@@ -773,22 +789,22 @@ local function _validateOptionsInternal(options, includeDetails)
 		end
 	end
 	if (includeDetails) then
-		if (options.id ~= nil and type(options.id) ~= "string") then
+		if (options.id ~= nil and options.id ~= false and type(options.id) ~= "string") then
 			warnings[#warnings + 1] = "UIElement.validateOptions(): option 'id' must be a string (got " .. _describeValue(options.id) .. ")"
 		end
-		if (options.pos ~= nil) then
+		if (options.pos ~= nil and options.pos ~= false) then
 			local _, _, _, err = _parsePosValue(options.pos)
 			if (err) then warnings[#warnings + 1] = "UIElement.validateOptions(): " .. err end
 		end
-		if (options.shift ~= nil) then
+		if (options.shift ~= nil and options.shift ~= false) then
 			local _, _, _, err = _parseShiftValue(options.shift)
 			if (err) then warnings[#warnings + 1] = "UIElement.validateOptions(): " .. err end
 		end
-		if (options.size ~= nil) then
+		if (options.size ~= nil and options.size ~= false) then
 			local _, _, _, err = _parseSizeValue(options.size)
 			if (err) then warnings[#warnings + 1] = "UIElement.validateOptions(): " .. err end
 		end
-		if (options.atlas ~= nil) then
+		if (options.atlas ~= nil and options.atlas ~= false) then
 			local _, err = _parseAtlasValue(options.atlas)
 			if (err) then warnings[#warnings + 1] = "UIElement.validateOptions(): " .. err end
 		end
@@ -863,10 +879,10 @@ function UIElement.new(_self, o)
 			end
 		end
 	end
-	if (o.parent ~= nil and type(o.parent) ~= "table") then
+	if (o.parent and type(o.parent) ~= "table") then
 		error("UIElement.new(): option 'parent' must be a UIElement table (got " .. _describeValue(o.parent) .. ")")
 	end
-	if (_isStrict and o.id ~= nil and type(o.id) ~= "string") then
+	if (_isStrict and o.id ~= nil and o.id ~= false and type(o.id) ~= "string") then
 		error("UIElement.new(): option 'id' must be a string (got " .. _describeValue(o.id) .. ")")
 	end
 	if (type(o.id) == "string") then
@@ -894,13 +910,13 @@ function UIElement.new(_self, o)
 		return nil
 	end
 	local _posX, _posY, _posZ
-	if (o.pos ~= nil) then
+	if (o.pos) then
 		if (type(o.pos) == "table") then
 			_posX = _lenientNumber(_pairField(o.pos, 1, "x"))
 			_posY = _lenientNumber(_pairField(o.pos, 2, "y"))
 			_posZ = _lenientNumber(_pairField(o.pos, 3, "z"))
 		end
-	elseif (o.shift ~= nil) then
+	elseif (o.shift) then
 		if (type(o.shift) == "table") then
 			_posX = _lenientNumber(_pairField(o.shift, 1, "x"))
 			_posY = _lenientNumber(_pairField(o.shift, 2, "y"))
@@ -909,12 +925,12 @@ function UIElement.new(_self, o)
 		error("UIElement.new(): option 'pos' is required and must be {x, y} or {x=..., y=...} (got nil)")
 	end
 	local _sizeW, _sizeH
-	if (o.size ~= nil) then
+	if (o.size) then
 		if (type(o.size) == "table") then
 			_sizeW = _lenientNumber(_pairField(o.size, 1, "w", "width"))
 			_sizeH = _lenientNumber(_pairField(o.size, 2, "h", "height"))
 		end
-	elseif (o.pos == nil and o.shift ~= nil and o.parent ~= nil and type(o.parent.size) == "table" and o.parent.size.w ~= nil and o.parent.size.h ~= nil) then
+	elseif (not o.pos and o.shift and o.parent and type(o.parent.size) == "table" and o.parent.size.w ~= nil and o.parent.size.h ~= nil) then
 		-- Additive convenience mirroring addChild(): derive size from parent minus 2*shift.
 		_sizeW = o.parent.size.w - (_posX or 0) * 2
 		_sizeH = o.parent.size.h - (_posY or 0) * 2
@@ -941,11 +957,11 @@ function UIElement.new(_self, o)
 	elem._uid = _uid
 	UIElement._nextUid = _uid + 1
 	if (type(o.id) == "string") then elem.id = o.id end
-	if (o.role ~= nil) then elem.role = o.role end
-	if (o.label ~= nil) then elem.label = o.label end
-	if (o.meta ~= nil) then elem.meta = o.meta end
-	if (o.text ~= nil) then elem._text = o.text end
-	if (o.value ~= nil) then elem.value = o.value end
+	if (o.role) then elem.role = o.role end
+	if (o.label) then elem.label = o.label end
+	if (o.meta) then elem.meta = o.meta end
+	if (o.text) then elem._text = o.text end
+	if (o.value) then elem.value = o.value end
 
 	if (o.alwaysReceiveInput) then
 		elem.alwaysReceiveInput = true
@@ -1027,6 +1043,7 @@ function UIElement.new(_self, o)
 		---@diagnostic disable-next-line: assign-type-mismatch
 		elem.textfieldstr = (function()
 			local initial = o.textfieldstr
+			if (initial == false) then initial = "" end
 			if (initial == nil and (type(o.text) == "string" or type(o.text) == "number")) then initial = o.text end
 			if (initial == nil and (type(o.value) == "string" or type(o.value) == "number")) then initial = o.value end
 			if (type(initial) == "table") then
@@ -1159,7 +1176,7 @@ function UIElement:addChild(o, copyShape)
 	if (type(o) ~= "table") then
 		error("UIElement.addChild(): options must be a table (got " .. _describeValue(o) .. ")")
 	end
-	if (o.shift ~= nil) then
+	if (o.shift) then
 		local _shiftX, _shiftY, _, _shiftErr = _parseShiftValue(o.shift)
 		if (_shiftErr ~= nil) then
 			error("UIElement.addChild(): " .. _shiftErr)
@@ -2708,8 +2725,7 @@ function UIElement:activate(forceReload)
 		self.noreloadInteractive = false
 	end
 
-	local mouseIdx = self.__mouseIndex
-	local hasMouse = type(mouseIdx) == "number" and UIMouseHandler[mouseIdx] == self
+	local hasMouse = listIndexOf(UIMouseHandler, self, "__mouseIndex") ~= nil
 	if (not hasMouse) then
 		if (self.interactive) then
 			self.hoverState = BTN_NONE
@@ -3535,6 +3551,11 @@ function UIElement:addAdaptedText(override, str, x, y, font, align, maxscale, mi
 	minscale = minscale or 0.2
 	font = font or FONTS.MEDIUM
 
+	-- Re-adapting text must not reuse stale glyph widths or damage the fit
+	-- check cache (e.g. after a font/DPI change or a replaced measurement
+	-- function), so start from fresh measurement data.
+	clearStringLengthCache()
+
 	-- Store normalized settings (and a re-apply closure capturing them) so
 	-- UIElement.setText() can re-run adapted-text setup with a new string.
 	local adaptedSettings = {
@@ -3546,7 +3567,6 @@ function UIElement:addAdaptedText(override, str, x, y, font, align, maxscale, mi
 	self._adaptedTextSettings = adaptedSettings
 
 	local applyAdaptedText = function(newStr)
-		newStr = tostring(newStr)
 		self._adaptedText = newStr
 		adaptedSettings.str = newStr
 		self.str, self.dispstr, self.strindices = nil, nil, nil
@@ -3675,7 +3695,7 @@ function UIElement:uiText(input, x, y, font, align, scale, angle, shadow, col1, 
 
 	local str, indices
 	if (check) then
-		local adaptKey = tostring(input) .. "\0" .. tostring(font) .. "\0" .. tostring(scale)
+		local adaptKey = currentStringLengthGeneration() .. "\0" .. tostring(input) .. "\0" .. tostring(font) .. "\0" .. tostring(scale)
 			.. "\0" .. tostring(self.size.w - x - x2) .. "\0" .. tostring(textfield)
 			.. "\0" .. tostring(self.textfieldsingleline) .. "\0" .. tostring(self.textfieldindex)
 			.. "\0" .. tostring(self.textfieldcursorlen)
