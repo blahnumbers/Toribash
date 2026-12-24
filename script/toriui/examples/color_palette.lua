@@ -6,9 +6,13 @@
 --
 -- Pick a target (Force / Relax / Gradient Primary / Gradient Secondary), then
 -- click a swatch to apply that color to player 0. The colors worn when the
--- palette is first opened are snapshotted, so Restore puts them back. Closing
--- the window only hides it; script unload removes the command hook and the
--- whole scope (elements + hooks) via the scope's own unload handling.
+-- palette is first opened are snapshotted: Restore puts every joint's
+-- force/relax colors back exactly, and restores the snapped gradient colors
+-- globally. (Gradient setters apply to every gradient-bearing bodypart at
+-- once and there is no per-bodypart gradient setter, so differing per-part
+-- gradients cannot be restored individually.) Closing the window only hides
+-- it; script unload removes the command hook and the whole scope (elements +
+-- hooks) via the scope's own unload handling.
 
 local UI = require("toriui.ui")
 local ui = UI.scope("color_palette")
@@ -58,30 +62,33 @@ local function setStatus(text)
 	end
 end
 
--- Snapshot the uniform force/relax/gradient colors once. get_player_colors()
--- is 0-based: joints[0] is the neck, bodies[3] is the stomach -- a bodypart
--- the gradient setters actually update (they skip bodies[0], the head).
+-- Snapshot every joint's force/relax colors and the gradient colors once.
+-- get_player_colors() is 0-based: joints[0] is the neck, bodies[3] is the
+-- stomach -- a bodypart the gradient setters actually update (they skip
+-- bodies[0], the head). The engine has no per-bodypart gradient setter, so
+-- only bodies[3]'s gradient pair can be captured as the global gradient.
 local function takeSnapshot()
 	if (snapshot ~= nil) then return snapshot end
 	local ok, colors = pcall(get_player_colors, PLAYER)
-	if (ok and type(colors) == "table" and type(colors.joints) == "table"
-			and type(colors.bodies) == "table") then
-		local neck = colors.joints[0] or {}
-		local stomach = colors.bodies[3] or {}
-		snapshot = {
-			force = neck.force or 0,
-			relax = neck.relax or 0,
-			gradPrimary = stomach.primary or 0,
-			gradSecondary = stomach.secondary or 0,
-			gradientsKnown = true,
-		}
-	elseif (type(get_joint_colors) == "function") then
-		-- Older clients: get_joint_colors returns force, relax (in that order).
-		local okJoint, force, relax = pcall(get_joint_colors, PLAYER, 0)
-		if (okJoint) then
-			snapshot = { force = force or 0, relax = relax or 0, gradientsKnown = false }
+	if (not ok or type(colors) ~= "table" or type(colors.joints) ~= "table"
+			or type(colors.bodies) ~= "table") then
+		return nil
+	end
+	local joints = {}
+	for joint, values in pairs(colors.joints) do
+		if (type(joint) == "number" and type(values) == "table") then
+			joints[joint] = {
+				force = tonumber(values.force) or 0,
+				relax = tonumber(values.relax) or 0,
+			}
 		end
 	end
+	local stomach = colors.bodies[3] or {}
+	snapshot = {
+		joints = joints,
+		gradPrimary = tonumber(stomach.primary) or 0,
+		gradSecondary = tonumber(stomach.secondary) or 0,
+	}
 	return snapshot
 end
 
@@ -127,16 +134,18 @@ local function restoreSnapshot()
 		setStatus("Nothing to restore (no player colors available)")
 		return
 	end
-	-- set_joint_color(player, relax, force): relax comes first (the opposite
-	-- order of get_joint_colors' return values).
-	pcall(set_joint_color, PLAYER, snap.relax, snap.force)
-	if (snap.gradientsKnown) then
-		-- Not set_gradient_color(player, 0, 0): it early-returns when the
-		-- head entry already is (0, 0) and would leave other parts unchanged.
-		pcall(set_gradient_primary_color, PLAYER, snap.gradPrimary)
-		pcall(set_gradient_secondary_color, PLAYER, snap.gradSecondary)
+	-- Restore each joint individually. set_joint_color(player, relax, force,
+	-- joint): relax comes first (the opposite order of get_joint_colors).
+	for joint, values in pairs(snap.joints or {}) do
+		pcall(set_joint_color, PLAYER, values.relax, values.force, joint)
 	end
-	setStatus("Restored the colors from when the palette was opened")
+	-- Gradient setters apply to every gradient-bearing bodypart at once, so
+	-- this restores the snapshot pair globally. (Not
+	-- set_gradient_color(player, 0, 0): it early-returns when the head entry
+	-- already is (0, 0) and would leave other parts unchanged.)
+	pcall(set_gradient_primary_color, PLAYER, snap.gradPrimary)
+	pcall(set_gradient_secondary_color, PLAYER, snap.gradSecondary)
+	setStatus("Restored joint colors; gradients restored globally (per-part gradient differences are not restorable)")
 end
 
 local function buildPanel()

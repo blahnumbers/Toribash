@@ -341,12 +341,14 @@ returns a **0-based** table (note `#t` is useless on it — iterate with
 `get_joint_colors(player, joint)` returns **two values, force first**:
 `local force, relax = get_joint_colors(player, joint)`. Extra joints
 (index ≥ 20 in a mod) map to the classic joint they hang from, in both
-the getter and the setters. Use `get_joint_colors` as a fallback when
-`get_player_colors` is unavailable (check `type(...) == "function"` or
-`pcall` it).
+the getter and the setters.
 
-Setting colors on player `p` (all validate player and color ranges and
-raise on bad input, so only call them for a player that exists):
+Setting colors on player `p` (these validate player and color ids and
+report/raise on bad input, so only call them for a player that exists).
+Exception: `set_gradient_color` checks only the player — it does **not**
+validate `primary`/`secondary` color ids and does not raise for an
+out-of-range id (it reads past the color table), so callers must check
+both ids against `COLORS.NUM_COLORS` before calling it.
 
 - All classic joints: `set_joint_force_color(p, id)`,
   `set_joint_relax_color(p, id)`.
@@ -364,38 +366,41 @@ raise on bad input, so only call them for a player that exists):
   `set_gradient_color(p, 0, 0)` does **not** clear the other bodyparts.
   Use the two single setters to restore/clear gradients reliably.
 
-Safe snapshot/restore (uniform colors; for per-joint snapshots keep the
-whole `joints` table and loop it with the selected-joint setters):
+Safe snapshot/restore: snapshot every joint separately and restore each
+with `set_joint_color(player, relax, force, joint)`. Gradient restore is
+necessarily global because the gradient setters apply to every
+gradient-bearing bodypart and there is no per-bodypart gradient setter;
+`bodies[3]` (STOMACH) is updated by them while `bodies[0]` (HEAD) is
+skipped, so differing per-part gradients cannot be restored individually.
 
 ```lua
 local function snapshotColors(player)
-    if (type(get_player_colors) == "function") then
-        local ok, colors = pcall(get_player_colors, player)
-        if (ok and type(colors) == "table") then
-            local joints, bodies = colors.joints or {}, colors.bodies or {}
-            -- bodies[3] (STOMACH) is updated by the gradient setters;
-            -- bodies[0] (HEAD) is skipped by them, so it is not representative.
-            local grad = bodies[3] or {}
-            return {
-                force = joints[0] and joints[0].force or 0,
-                relax = joints[0] and joints[0].relax or 0,
-                gradPrimary = grad.primary or 0,
-                gradSecondary = grad.secondary or 0,
+    local ok, colors = pcall(get_player_colors, player)
+    if (not ok or type(colors) ~= "table") then return nil end
+    local joints = {}
+    for joint, values in pairs(colors.joints or {}) do
+        if (type(joint) == "number" and type(values) == "table") then
+            joints[joint] = {
+                force = values.force or 0,
+                relax = values.relax or 0,
             }
         end
     end
-    local ok, force, relax = pcall(get_joint_colors, player, 0) -- force, relax!
-    if (not ok) then return nil end
-    return { force = force or 0, relax = relax or 0 } -- gradients unknown
+    local grad = (colors.bodies or {})[3] or {}
+    return {
+        joints = joints,
+        gradPrimary = grad.primary or 0,
+        gradSecondary = grad.secondary or 0,
+    }
 end
 
 local function restoreColors(player, snap)
     if (snap == nil) then return end
-    set_joint_color(player, snap.relax, snap.force) -- relax first!
-    if (snap.gradPrimary ~= nil) then
-        set_gradient_primary_color(player, snap.gradPrimary)
-        set_gradient_secondary_color(player, snap.gradSecondary or 0)
+    for joint, values in pairs(snap.joints or {}) do
+        set_joint_color(player, values.relax, values.force, joint) -- relax first!
     end
+    set_gradient_primary_color(player, snap.gradPrimary or 0)
+    set_gradient_secondary_color(player, snap.gradSecondary or 0)
 end
 ```
 
@@ -447,10 +452,12 @@ Frequently used ones: `set_color`, `draw_quad`, `draw_disk`,
 `draw_text_angle_scale`, `get_string_length`, `generate_font`,
 `load_texture`/`unload_texture`, `get_window_size` /
 `get_window_safe_size`, `get_option`/`set_option`, `get_world_state`,
-`get_game_rules`, `run_frames`, `screenshot` (default
-`screenshot("name")` creates `screenshots/name.png` as PNG — appending
-`.png` when needed; optional `filetype = 1` writes PPM to the exact
-filename), `get_clock_real`,
+`get_game_rules`, `run_frames`, `screenshot` (on builds with
+`WITH_PNG_SCREENSHOTS` — current macOS/Windows/Linux targets — default
+`screenshot("name")` creates `screenshots/name.png` as PNG, appending
+`.png` when needed; iOS and Android do not define it and fall back to a
+BMP at the exact `screenshots/name` filename; optional `filetype = 1`
+writes PPM to the exact filename), `get_clock_real`,
 `get_color_info`/`get_color_rgba`, `get_player_colors`,
 `get_joint_colors`, `set_joint_color`/`set_joint_force_color`/
 `set_joint_relax_color`, `set_gradient_color`/
