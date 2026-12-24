@@ -130,7 +130,7 @@ function ReplaysInternal.CacheFileLineAdded(line)
 	local ok = pcall(function()
 		local rplInfo = ReplayInfo.FromString(line)
 		if (rplInfo) then
-			cache.pending[utf8.gsub(utf8.lower(rplInfo.filename), " ", "_")] = rplInfo
+			cache.pending[utf8.safe_gsub(utf8.safe_lower(rplInfo.filename), " ", "_")] = rplInfo
 		end
 	end)
 	if (not ok) then
@@ -213,8 +213,8 @@ end
 function ReplayInfo.FromString(str)
 	local rplInfo = ReplayInfo.New()
 
-	local _, segments = utf8.gsub(str, "([^\t]*)\t", "")
-	local data_stream = { utf8.match(str, ("([^\t]*)\t"):rep(segments)) }
+	local _, segments = utf8.safe_gsub(str, "([^\t]*)\t", "")
+	local data_stream = { utf8.safe_match(str, ("([^\t]*)\t"):rep(segments)) }
 
 	rplInfo.filename = data_stream[1]
 	rplInfo.name = data_stream[2]
@@ -227,13 +227,13 @@ function ReplayInfo.FromString(str)
 		if (segments == 9) then
 			table.insert(rplInfo.bouts, data_stream[5])
 			table.insert(rplInfo.bouts, data_stream[6])
-			rplInfo.tags = utf8.lower(data_stream[7])
-			rplInfo.hiddentags = utf8.lower(data_stream[8])
+			rplInfo.tags = utf8.safe_lower(data_stream[7])
+			rplInfo.hiddentags = utf8.safe_lower(data_stream[8])
 			rplInfo.uploaded = data_stream[9] == "1"
 		else
 			rplInfo.bouts = utf8.explode(data_stream[5], " ")
-			rplInfo.tags = utf8.lower(data_stream[6])
-			rplInfo.hiddentags = utf8.lower(data_stream[7])
+			rplInfo.tags = utf8.safe_lower(data_stream[6])
+			rplInfo.hiddentags = utf8.safe_lower(data_stream[7])
 			rplInfo.uploaded = data_stream[8] == "1"
 		end
 	end)
@@ -260,32 +260,32 @@ function ReplayInfo.FromReplay(path)
 			return false
 		end
 		---Trim any spaces at the end of the string
-		ln = utf8.gsub(ln, "%s+$", "")
-		if (utf8.find(ln, "^FIGHTNAME 0;")) then
-			rplInfo.name = utf8.gsub(ln, "FIGHTNAME 0; *", "")
-		elseif (utf8.find(ln, "^BOUT %d;")) then
-			local bout = utf8.gsub(ln, "BOUT %d; *", "")
+		ln = utf8.safe_gsub(ln, "%s+$", "")
+		if (utf8.safe_find(ln, "^FIGHTNAME 0;")) then
+			rplInfo.name = utf8.safe_gsub(ln, "FIGHTNAME 0; *", "")
+		elseif (utf8.safe_find(ln, "^BOUT %d;")) then
+			local bout = utf8.safe_gsub(ln, "BOUT %d; *", "")
 			table.insert(rplInfo.bouts, PlayerInfo.Get(bout).username)
-		elseif (utf8.find(ln, "^AUTHOR 0;")) then
-			local author = utf8.gsub(ln, "AUTHOR 0; *", "")
-			if (utf8.len(author) > 0) then
+		elseif (utf8.safe_find(ln, "^AUTHOR 0;")) then
+			local author = utf8.safe_gsub(ln, "AUTHOR 0; *", "")
+			if (utf8.safe_len(author) > 0) then
 				rplInfo.author = PlayerInfo.Get(author).username
 			end
-		elseif (utf8.find(ln, "^NEWGAME %d;")) then
-			rplInfo.mod = utf8.gsub(ln, "NEWGAME %d;", "")
-			rplInfo.mod = utf8.match(rplInfo.mod, "/*%S*%.tbm")
-			rplInfo.mod = rplInfo.mod and utf8.gsub(rplInfo.mod, "^.*/", "") or "classic"
-		elseif (utf8.find(ln, "^CRUSH %d; 0") and not hasDecap) then
+		elseif (utf8.safe_find(ln, "^NEWGAME %d;")) then
+			rplInfo.mod = utf8.safe_gsub(ln, "NEWGAME %d;", "")
+			rplInfo.mod = utf8.safe_match(rplInfo.mod, "/*%S*%.tbm")
+			rplInfo.mod = rplInfo.mod and utf8.safe_gsub(rplInfo.mod, "^.*/", "") or "classic"
+		elseif (utf8.safe_find(ln, "^CRUSH %d; 0") and not hasDecap) then
 			rplInfo.hiddentags = table.implode({ rplInfo.hiddentags, "decap" }, " ")
 			hasDecap = true
-		elseif (utf8.find(ln, "^CRUSH %d; %d %d %d %d %d %d") and not hasMadman) then
+		elseif (utf8.safe_find(ln, "^CRUSH %d; %d %d %d %d %d %d") and not hasMadman) then
 			rplInfo.hiddentags = table.implode({ rplInfo.hiddentags, "madman" }, " ")
 			hasMadman = true
-		elseif (utf8.find(ln, "^FIGHT %d;")) then
+		elseif (utf8.safe_find(ln, "^FIGHT %d;")) then
 			---Legacy replay version support
-			local info = utf8.gsub(ln, "FIGHT %d; *", "")
-			local _, segments = utf8.gsub(info, "([^ ]+) *", "")
-			local data_stream = { utf8.match(info, ("([^ ]+) *"):rep(segments)) }
+			local info = utf8.safe_gsub(ln, "FIGHT %d; *", "")
+			local _, segments = utf8.safe_gsub(info, "([^ ]+) *", "")
+			local data_stream = { utf8.safe_match(info, ("([^ ]+) *"):rep(segments)) }
 			rplInfo.name = data_stream[1]
 			for i = 2, #data_stream do
 				table.insert(rplInfo.bouts, PlayerInfo.Get(data_stream[i]).username)
@@ -295,40 +295,31 @@ function ReplayInfo.FromReplay(path)
 	end
 
 	pcall(function()
-		---The trim raises an error on broken UTF-8 and that ends the loop: when the whole text is valid no line can
-		---raise, so lines are found with a plain search and only the ones that can match are cut out
-		if (utf8.len(replayData)) then
-			local pos, len = 1, #replayData
-			while (pos <= len) do
-				local lineEnd = replayData:find("\n", pos, true)
-				local b1, b2 = replayData:byte(pos, pos + 1)
-				if ((b1 == 70 and b2 == 73) or (b1 == 66 and b2 == 79) or (b1 == 67 and b2 == 82) or (b1 == 65 and b2 == 85) or (b1 == 78 and b2 == 69)) then
-					parseLine(replayData:sub(pos, lineEnd and lineEnd - 1 or len))
-				end
-				if (not lineEnd) then
-					break
-				end
-				pos = lineEnd + 1
+		---Walk each line once; parseLine uses the UTF-8 safe helpers so a
+		---broken byte sequence in a name or comment cannot abort the scan
+		local pos, len = 1, #replayData
+		while (pos <= len) do
+			local lineEnd = replayData:find("\n", pos, true)
+			local b1, b2 = replayData:byte(pos, pos + 1)
+			if ((b1 == 70 and b2 == 73) or (b1 == 66 and b2 == 79) or (b1 == 67 and b2 == 82) or (b1 == 65 and b2 == 85) or (b1 == 78 and b2 == 69)) then
+				parseLine(replayData:sub(pos, lineEnd and lineEnd - 1 or len))
 			end
-		else
-			for ln in replayData:gmatch("([^\n]*)\n?") do
-				if (not parseLine(ln) and ln:find("[\128-\255]")) then
-					---Kept for its error: the trim raised on broken UTF-8 and that ended the loop, so later lines were not read
-					utf8.gsub(ln, "%s+$", "")
-				end
+			if (not lineEnd) then
+				break
 			end
+			pos = lineEnd + 1
 		end
 	end)
 
 	---Create replay names for autosave replays
 	if (rplInfo.name == "vs") then
-		rplInfo.name = utf8.gsub(rplInfo.filename, "^.*/(.+)%.rpl$", "%1")
+		rplInfo.name = utf8.safe_gsub(rplInfo.filename, "^.*/(.+)%.rpl$", "%1")
 		pcall(function()
 			---This will affect usernames with underscores. Do we care? Probably not. \
 			---Alternative is writing a longer regex expression or using bout names
 			---which may not match in case of decapAI replays.
-			local cleaned = utf8.gsub(rplInfo.name, "[_ ]+", " ")
-			rplInfo.name = utf8.gsub(cleaned, "-(%d+) (%d+)", " (%1 - %2)")
+			local cleaned = utf8.safe_gsub(rplInfo.name, "[_ ]+", " ")
+			rplInfo.name = utf8.safe_gsub(cleaned, "-(%d+) (%d+)", " (%1 - %2)")
 		end)
 	end
 
@@ -349,11 +340,11 @@ function ReplayInfo:UpdateFile()
 	file:close()
 
 	for i, ln in pairs(fileLines) do
-		if (utf8.find(ln, "^FIGHTNAME %d;")) then
-			local changedLine = utf8.gsub(ln, ";.*$", "; ")
+		if (utf8.safe_find(ln, "^FIGHTNAME %d;")) then
+			local changedLine = utf8.safe_gsub(ln, ";.*$", "; ")
 			fileLines[i] = changedLine .. self.name
 		elseif (ln:find("^FIGHT %d;")) then
-			local changedLine = utf8.gsub(ln, ";.*$", "; ")
+			local changedLine = utf8.safe_gsub(ln, ";.*$", "; ")
 			fileLines[i] = changedLine .. self.name .. " " .. table.implode(self.bouts, " ")
 		end
 	end
@@ -454,7 +445,7 @@ function Replays:fetchReplayData(folder, rplTable, file, cacheData, includeEvent
 				if (handled > 0 and v and os.clock_real() - UIElement.clock > maxDelay / 2) then
 					local uncached = false
 					pcall(function()
-						uncached = v:match(".rpl$") and not cacheData[utf8.gsub(utf8.lower(folder and (folder .. "/" .. v) or v), " ", "_")] and true or false
+						uncached = v:match(".rpl$") and not cacheData[utf8.safe_gsub(utf8.safe_lower(folder and (folder .. "/" .. v) or v), " ", "_")] and true or false
 					end)
 					if (uncached) then
 						break
@@ -466,7 +457,7 @@ function Replays:fetchReplayData(folder, rplTable, file, cacheData, includeEvent
 						---Skip system replay names
 					elseif (v:match(".rpl$")) then
 						local replaypathfull = folder and (folder .. "/" .. v) or v
-						local cacheName = utf8.gsub(utf8.lower(replaypathfull), " ", "_")
+						local cacheName = utf8.safe_gsub(utf8.safe_lower(replaypathfull), " ", "_")
 						if (cacheData[cacheName]) then
 							table.insert(rplTable.replays, cacheData[cacheName])
 						else
@@ -548,7 +539,7 @@ function Replays:updateReplayCache(replay, newreplay)
 	file:close()
 	for i = #fileLines, 1, -1 do
 		local ln = fileLines[i]
-		if (utf8.find(ln, "^" .. string.escape(replay.filename))) then
+		if (utf8.safe_find(ln, "^" .. string.escape(replay.filename))) then
 			table.remove(fileLines, i)
 			if (newreplay ~= nil) then
 				table.insert(fileLines, i, newreplay:ToString())
@@ -612,7 +603,7 @@ function Replays:getReplayFiles(includeEventTemp, onError)
 			parsed = parsed + 1
 			local rplInfo = ReplayInfo.FromString(cacheLines[parsed])
 			if (rplInfo) then
-				local cacheName = utf8.gsub(utf8.lower(rplInfo.filename), " ", "_")
+				local cacheName = utf8.safe_gsub(utf8.safe_lower(rplInfo.filename), " ", "_")
 				cacheData[cacheName] = rplInfo
 			end
 			if (maxDelay and os.clock_real() - UIElement.clock > maxDelay) then
@@ -733,7 +724,7 @@ function Replays:getServerReplays(action, offset, searchStr)
 	TB_MENU_REPLAYS_ONLINE = 1
 	local action = action or Replays.ServerCacheSettings.action
 	local offset = offset or Replays.ServerCacheSettings.offset
-	local searchStr = searchStr and utf8.lower(searchStr) or Replays.ServerCacheSettings.search
+	local searchStr = searchStr and utf8.safe_lower(searchStr) or Replays.ServerCacheSettings.search
 
 	local overlay = TBMenu:spawnWindowOverlay()
 	local waitNotification = overlay:addChild({
@@ -1135,7 +1126,7 @@ end
 function Replays:playReplay(replay, replayQueue, replayIdx)
 	local whiteoverlay = TBMenu:spawnWindowOverlay()
 	local cacheMode = get_option("replaycache") == 2 and 1 or 0
-	local replayFile = utf8.gsub(replay.filename, "^replay/", "")
+	local replayFile = utf8.safe_gsub(replay.filename, "^replay/", "")
 
 	local loading = whiteoverlay:addChild({
 		pos = { WIN_W / 4, WIN_H / 7 * 3 },
@@ -2003,7 +1994,7 @@ function Replays:showNewFolderWindow()
 			return
 		end
 
-		local parentFolder = utf8.gsub(ReplaysInternal.SelectedFolder.fullname, "^replay/*", "")
+		local parentFolder = utf8.safe_gsub(ReplaysInternal.SelectedFolder.fullname, "^replay/*", "")
 		parentFolder = parentFolder:len() > 0 and parentFolder .. "/" or parentFolder
 		local newFolderName = parentFolder .. newFolderInput.textfieldstr[1]:gsub(" +$", "")
 		local error = add_replay_subfolder(newFolderName)
@@ -2061,7 +2052,7 @@ function Replays:showUploadWindow(replay)
 		{
 			name = TB_MENU_LOCALIZED.REPLAYSTAGS,
 			desc = TB_MENU_LOCALIZED.REPLAYSTAGSINFO,
-			value = { utf8.gsub(replay.tags .. " " .. replay.hiddentags, "^ +", "") },
+			value = { utf8.safe_gsub(replay.tags .. " " .. replay.hiddentags, "^ +", "") },
 			input = true,
 			fulltext = true
 		}
@@ -2170,11 +2161,11 @@ function Replays:getReplayFoldersDropdownOptions(onSelectAction, targetFolder, i
 	local dropdownOptions = {}
 	local getFolders
 	getFolders = function(dir, level)
-		if (utf8.len(dir) > 0) then
+		if (utf8.safe_len(dir) > 0) then
 			dir = dir .. "/"
 		end
 		for _, v in pairs(get_files("replay/" .. dir, "")) do
-			if (not utf8.match(v, ".rpl$") and (dir .. v ~= "system") and not utf8.find(v, "^%.+[%s%S]*$") and not utf8.find(v, "%.%a+$")) then
+			if (not utf8.safe_match(v, ".rpl$") and (dir .. v ~= "system") and not utf8.safe_find(v, "^%.+[%s%S]*$") and not utf8.safe_find(v, "%.%a+$")) then
 				---@type string
 				local targetPath = (includeRoot and "replay/" or "") .. dir .. v
 				table.insert(dropdownOptions, {
@@ -2236,7 +2227,7 @@ function Replays:showReplayManageWindow(viewElement, replay)
 	closeButton:addMouseUpHandler(function() manageOverlay:kill() end)
 	closeButton:addChild({ shift = { closeButtonSize / 5, closeButtonSize / 5 }, bgImage = "../textures/menu/general/buttons/crosswhite.tga" })
 
-	local filenameClean = utf8.gsub(replay.filename, "^.*/", ""):gsub("%.rpl$", "")
+	local filenameClean = utf8.safe_gsub(replay.filename, "^.*/", ""):gsub("%.rpl$", "")
 	local replayData = {
 		{
 			name = TB_MENU_LOCALIZED.FILENAME,
@@ -2311,11 +2302,11 @@ function Replays:showReplayManageWindow(viewElement, replay)
 			local newReplay = ReplayInfo.New(replay)
 			newReplay.name = replayData[2].value[1]
 
-			local directory = utf8.gsub(replay.filename, "/[^/]+$", "")
+			local directory = utf8.safe_gsub(replay.filename, "/[^/]+$", "")
 			local fileMove = replayData[3].value ~= directory
 
 			if (replayData[1].value[1] ~= filenameClean or fileMove) then
-				local newname = utf8.gsub(replayData[3].value, "^replay(/?)(.*)", "%2%1") .. replayData[1].value[1] .. ".rpl"
+				local newname = utf8.safe_gsub(replayData[3].value, "^replay(/?)(.*)", "%2%1") .. replayData[1].value[1] .. ".rpl"
 				local curname = replay.filename:gsub("^replay/", "")
 				local error = rename_replay(curname, newname)
 				if (error ~= nil) then
@@ -2712,7 +2703,7 @@ function Replays:showSearchWindow()
 	searchButton:addMouseUpHandler(function()
 			local searchString = "0"
 			for _, v in pairs(searchOptions) do
-				if (utf8.len(v.value[1]) > 0) then
+				if (utf8.safe_len(v.value[1]) > 0) then
 					searchString = searchString .. "&" .. v.targetField .. "=" .. v.value[1]
 				end
 			end
@@ -4426,7 +4417,7 @@ function Replays:spawnReplayAdvancedGui(reload)
 					self.GameHud.currentQueueIndex = #self.GameHud.queue
 				end
 			end
-			local replayFile = utf8.gsub(self.GameHud.queue[self.GameHud.currentQueueIndex].filename, "^replay/", "")
+			local replayFile = utf8.safe_gsub(self.GameHud.queue[self.GameHud.currentQueueIndex].filename, "^replay/", "")
 			open_replay(replayFile, self.GameHud.cacheMode)
 		end
 

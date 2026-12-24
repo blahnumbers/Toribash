@@ -870,6 +870,10 @@ local escaped = string.escape(str)           -- Escape special characters
 local safe_upper = utf8.safe_upper(str)      -- UTF-8 safe uppercase
 local safe_lower = utf8.safe_lower(str)      -- UTF-8 safe lowercase
 local safe_sub = utf8.safe_sub(str, i, j)    -- UTF-8 safe substring
+local safe_len = utf8.safe_len(str)          -- UTF-8 safe length
+local safe_find = utf8.safe_find(str, pattern, init, plain) -- UTF-8 safe find
+local safe_match = utf8.safe_match(str, pattern, init)      -- UTF-8 safe match
+local safe_gsub, count = utf8.safe_gsub(str, pattern, repl, n) -- UTF-8 safe gsub
 ```
 
 **Note:** As Toribash uses Lua 5.1, we rely on an external implementation of UTF-8 support which does not always handle malformed strings exactly the same way as the built-in `string` library does, and would sometimes throw errors instead of silently returning. Safe versions of `utf8` functions wrap the calls into `pcall()` to mimic the standard behavior and fall back to equivalent functions from the `string` library on errors.

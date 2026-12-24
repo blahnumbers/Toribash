@@ -138,11 +138,9 @@ end
 ---@param text string
 ---@return string
 function ModsInternal.CleanFolderName(text)
-	pcall(function()
-		text = utf8.upper(utf8.sub(text, 1, 1)) .. utf8.sub(text, 2)
-		text = utf8.gsub(text, "([^_])(%u%l)", "%1 %2")
-		text = utf8.gsub(text, "_", " & ")
-	end)
+	text = utf8.safe_upper(utf8.safe_sub(text, 1, 1)) .. utf8.safe_sub(text, 2)
+	text = utf8.safe_gsub(text, "([^_])(%u%l)", "%1 %2")
+	text = utf8.safe_gsub(text, "_", " & ")
 	return text
 end
 
@@ -237,17 +235,17 @@ function Mods.SpawnMainList(listingHolder, toReload, topBar, elementHeight, data
 	topBar.title = modsFolderName
 
 	local folderDisplayName = string.gsub(data.name, "^data/mod", "Mods")
-	folderDisplayName = utf8.gsub(folderDisplayName, "^.*/([^/]+)", "%1")
+	folderDisplayName = utf8.safe_gsub(folderDisplayName, "^.*/([^/]+)", "%1")
 	folderDisplayName = ModsInternal.CleanFolderName(folderDisplayName)
 	modsFolderName:addAdaptedText(folderDisplayName, {
 		font = topBar.helpPopup and FONTS.BIG or FONTS.MEDIUM, align = LEFTMID, maxscale = topBar.helpPopup and 0.6 or 1, intensity = 0.5
 	})
 
-	local searchString = search and utf8.gsub(utf8.lower(search.textfieldstr[1]), "([^%w])", "%%%1") or ""
+	local searchString = search and utf8.safe_gsub(utf8.safe_lower(search.textfieldstr[1]), "([^%w])", "%%%1") or ""
 	local listElements = {}
 	ModsInternal.CurrentFolder = data
 
-	local modpath = utf8.gsub(data.name, "^data/mod/?", "")
+	local modpath = utf8.safe_gsub(data.name, "^data/mod/?", "")
 	if (data.name ~= "data/mod" or searchString ~= "") then
 		local backButton = Mods.SpawnListButton(listingHolder, listElements, elementHeight, "../textures/menu/general/back.tga", TB_MENU_LOCALIZED.NAVBUTTONBACK, function()
 			Mods.ListShift[1] = 0
@@ -286,7 +284,7 @@ function Mods.SpawnMainList(listingHolder, toReload, topBar, elementHeight, data
 					for _, file in pairs(data.contents[i].mods) do
 						pcall(function()
 							local filename = file:gsub("%.tbm$", "")
-							if (utf8.find(utf8.lower(filename), searchString)) then
+							if (utf8.safe_find(utf8.safe_lower(filename), searchString)) then
 								if (not inserted) then
 									inserted = true
 									table.insert(listElements, element)
@@ -359,7 +357,7 @@ function Mods.SpawnMainList(listingHolder, toReload, topBar, elementHeight, data
 	for _, file in pairs(data.mods) do
 		local filename = file:gsub("%.tbm$", "")
 		pcall(function()
-			if (utf8.find(utf8.lower(filename), searchString)) then
+			if (utf8.safe_find(utf8.safe_lower(filename), searchString)) then
 				Mods.SpawnListButton(listingHolder, listElements, elementHeight, nil, filename, function()
 					if (modLoadCustomFunc) then
 						modLoadCustomFunc(file)

@@ -4524,6 +4524,44 @@ _G.utf8.safe_find = function(s, pattern, init, plain)
 	return start, _end
 end
 
+---Returns the first match of `pattern` in the string. \
+---Falls back to `string.match()` on UTF-8 decode failure.
+---@param s string
+---@param pattern string
+---@param init ?integer
+---@return string|integer|nil ...
+_G.utf8.safe_match = function(...)
+	local results = { pcall(utf8.match, ...) }
+	if (not results[1]) then
+		return string.match(...)
+	end
+	return unpack(results, 2)
+end
+
+---Returns a copy of the string with matches of `pattern` replaced. \
+---Falls back to `string.gsub()` on UTF-8 decode failure.
+---@param s string
+---@param pattern string
+---@param repl string|function|table
+---@param n ?integer
+---@return string
+---@return integer
+_G.utf8.safe_gsub = function(s, pattern, repl, n)
+	-- Check validity first so a callback replacement is never run twice
+	-- after a partial utf8.gsub pass fails on invalid source text.
+	local valid, len = false, nil
+	if (type(s) == "string" or type(s) == "number") then
+		valid, len = pcall(utf8.len, s)
+	end
+	if (valid and len ~= nil) then
+		local results = { pcall(utf8.gsub, s, pattern, repl, n) }
+		if (results[1]) then
+			return unpack(results, 2)
+		end
+	end
+	return string.gsub(s, pattern, repl, n)
+end
+
 ---Escapes all special characters in a specified string. \
 ---*This actually uses **utf8lib** functions instead of **stringlib**
 ---to ensure correct behavior on strings with multibyte symbols.*
@@ -4531,12 +4569,12 @@ end
 ---@return string
 _G.string.escape = function(str)
 	-- escape % symbols
-	str = utf8.gsub(str, "%%", "%%%%")
+	str = utf8.safe_gsub(str, "%%", "%%%%")
 	-- escape other single special characters
 	local chars = ".+-*?^$[]()"
 	for i = 1, #chars do
 		local char = "%" .. utf8.safe_sub(chars, i, i)
-		str = utf8.gsub(str, char, "%" .. char)
+		str = utf8.safe_gsub(str, char, "%" .. char)
 	end
 
 	-- escape paired special characters

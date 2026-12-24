@@ -97,7 +97,7 @@ end
 ---Connects to the specified room and closes menu
 ---@param room RoomListInfoExtended
 function RoomListInternal.Connect(room)
-	local hostnameClean = utf8.gsub(room.hostname, ":", " ")
+	local hostnameClean = utf8.safe_gsub(room.hostname, ":", " ")
 	runCmd("co " .. hostnameClean)
 	close_menu()
 end
@@ -451,7 +451,7 @@ function RoomList:showRoomListButton(viewElement, room)
 			textIconHint = RoomListInternal.GetRoomIconHint(room)
 		},
 		{
-			value = utf8.gsub(room.gamerules.mod, "%.tbm$", ""),
+			value = utf8.safe_gsub(room.gamerules.mod, "%.tbm$", ""),
 			orientation = CENTERMID,
 			width = 0.20								-- 0.75
 		},
@@ -571,7 +571,7 @@ function RoomList:showRoomListFeatured(roomsList, viewElement, listElements, ele
 	if (reload or #self.FeaturedRooms == 0) then
 		local roomListShuffled = table.shuffle(roomsList)
 		for _, v in pairs(roomListShuffled) do
-			local nameLower = utf8.lower(v.name)
+			local nameLower = utf8.safe_lower(v.name)
 			if (v.num_players > 0) then ---There's no need to show empty rooms in featured list
 				if (not hasEventRoom and
 					(nameLower == "etourney" or
@@ -584,13 +584,13 @@ function RoomList:showRoomListFeatured(roomsList, viewElement, listElements, ele
 				elseif (not hasAutoTourney and v.is_tournament and v.is_official) then
 					table.insert(featuredRooms, v)
 					hasAutoTourney = true
-				elseif (not hasQuickLobby and utf8.find(v.name, "^qa%d") and v.num_players < v.max_clients) then
+				elseif (not hasQuickLobby and utf8.safe_find(v.name, "^qa%d") and v.num_players < v.max_clients) then
 					table.insert(featuredRooms, v)
 					hasQuickLobby = true
-				elseif (not hasPublicRoom and utf8.find(v.name, "^public%d") and v.num_players < v.max_clients / 2) then
+				elseif (not hasPublicRoom and utf8.safe_find(v.name, "^public%d") and v.num_players < v.max_clients / 2) then
 					table.insert(featuredRooms, v)
 					hasPublicRoom = true
-				elseif (not hasAiFightRoom and utf8.find(v.name, "^aifight%d")) then
+				elseif (not hasAiFightRoom and utf8.safe_find(v.name, "^aifight%d")) then
 					table.insert(featuredRooms, v)
 					hasAiFightRoom = true
 				else
@@ -629,7 +629,7 @@ function RoomList:showRoomListFeatured(roomsList, viewElement, listElements, ele
 	end
 	for i = 1, math.min(maxButtons, #featuredRooms) do
 		local room = featuredRooms[i]
-		local imageModName = utf8.gsub(room.gamerules.mod, "(%a+).*", "%1")
+		local imageModName = utf8.safe_gsub(room.gamerules.mod, "(%a+).*", "%1")
 		local topRowLine = listElements[1]:addChild({
 			pos = { (i - 1) * (buttonWidth + 10), 0 },
 			size = { buttonWidth, elementHeight },
@@ -1477,7 +1477,7 @@ RoomList:resetFilters()
 ---Keep this hook running forever so we can update room cache from other sources and not just RoomListInternal.RefreshData() call
 add_hook("roomlist_update", RoomList.HookName, function(error)
 	RoomListInternal.ResetCache()
-	if (utf8.len(error) ~= 0) then
+	if (utf8.safe_len(error) ~= 0) then
 		RoomListInternal.UpdateError = error
 		return
 	end

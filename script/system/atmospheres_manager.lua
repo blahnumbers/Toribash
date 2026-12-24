@@ -150,7 +150,7 @@ function Atmospheres.ParseFile(filename)
 		return nil
 	end
 
-	local luafileName = utf8.gsub(filename, ".atmo$", ".lua")
+	local luafileName = utf8.safe_gsub(filename, ".atmo$", ".lua")
 	local luafile = Files.Open(luafileName, FILES_MODE_READONLY)
 	local luafileFuncs = loadstring(luafile:readAll(true)) or function() end
 	luafile:close()
@@ -904,8 +904,8 @@ function Atmospheres.SpawnMainList(listingHolder, toReload, elementHeight, path,
 	end
 
 	for _, file in pairs(atmos) do
-		local fileLower = utf8.lower(file)
-		if (utf8.find(fileLower, search) and not (utf8.match(fileLower, "default")) and not (utf8.match(fileLower, "atmo.cfg"))) then
+		local fileLower = utf8.safe_lower(file)
+		if (utf8.safe_find(fileLower, search) and not (utf8.safe_match(fileLower, "default")) and not (utf8.safe_match(fileLower, "atmo.cfg"))) then
 			local buttonHolder = listingHolder:addChild({
 				pos = { 0, #listElements * elementHeight },
 				size = { listingHolder.size.w, elementHeight }
