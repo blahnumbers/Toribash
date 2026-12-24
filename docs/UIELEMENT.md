@@ -1114,10 +1114,10 @@ See [Menu Manager Documentation](MENU_MANAGER.md) for details on these methods.
 
 ## Agent-Friendly Additions
 
-Additive APIs for scripted/automated UI (existing options and methods above remain supported). See the [Agent Guide](AGENT_GUIDE.md) for the high-level `toriui/ui.lua` facade and `toriui/uitest.lua` test helpers.
+Additive APIs for scripted/automated UI (existing options and methods above remain supported). See the [Agent Guide](AGENT_GUIDE.md) for the high-level `toriui/ui.lua` facade and the test helpers under `tests/lua/support/toriui/` (installed by `tests/lua/run_ingame.py`).
 
 - **Options:** `id`, `role`, `label`, `meta` on creation; `pos`/`size`/`shift` also accept named forms (`{x=.., y=..}`, `{w=.., h=..}`) in addition to array forms.
-- **Validation:** unknown option keys are logged via `Files.LogError` with a nearest-name suggestion and stored in `UIElement.lastWarning`; `UIElement.strict = true` turns unknown options into errors. Missing/invalid `pos`/`size` and duplicate `id`s always raise errors.
+- **Validation (opt-in):** `UIElement.new()` ignores unknown/legacy options and accepts partial names without error by default, like the original core. Set `UIElement.debugOptions = true` to log unknown option keys via `Files.LogError` with a nearest-name suggestion and store the last one in `UIElement.lastWarning`; `UIElement.strict = true` raises Lua errors for those warnings and for non-string or duplicate `id`s.
 - **Introspection:** `UIElement.find(id, globalid?)`, `UIElement.getAll(globalid?)`, `UIElement.findByText(text, opts)`, `UIElement.getTree(globalid?, opts)`, `UIElement.dumpTree(globalid?, opts)`; per element `:getBounds()`, `:getState()`, `:getText()`/`:setText()`, `:getValue()`/`:setValue()`, `:getChildren()`.
 - **Synthetic actions:** `:click()`, `:rightClick()`, `:hover()`, `:focus()`, `:typeText()` (return `false` for hidden/destroyed/inactive elements), plus low-level `UIElement.injectMouseMove/injectMouseDown/injectMouseUp/injectClick/injectKeyDown/injectKeyUp/injectText` for tests and automation.
 

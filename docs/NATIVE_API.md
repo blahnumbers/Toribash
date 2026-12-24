@@ -472,6 +472,6 @@ Total registered functions: **461** (288 with a usage string in source, 173 with
 
 ## See also
 
-- [AGENT_GUIDE.md](AGENT_GUIDE.md) — writing agent-friendly UI scripts (`toriui/ui.lua`, `toriui/uitest.lua`, `toriui/agent.lua`)
+- [AGENT_GUIDE.md](AGENT_GUIDE.md) — writing agent-friendly UI scripts (`toriui/ui.lua`; test helpers live under `tests/lua/support/toriui/`)
 - [UIELEMENT.md](UIELEMENT.md) — 2D `UIElement` API reference
 - `make lua-api-docs` / `make test-lua` — regenerate this file / run the headless Lua regression suite

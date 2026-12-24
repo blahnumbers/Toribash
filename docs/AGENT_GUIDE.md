@@ -115,8 +115,9 @@ Conventions:
   and `scope:safeArea()` (returns `{x, y, w, h}`). The same helpers
   exist as `UI.*` functions (`UI.anchorElement`, etc.) for low-level use.
 - Copy-ready examples live in `data/script/toriui/examples/`:
-  `basic_panel.lua`, `window_list.lua`, `confirm_dialog.lua`, and
-  `test_panel.lua` (for `--test`).
+  `basic_panel.lua`, `window_list.lua`, and `confirm_dialog.lua`. In-game
+  test examples live in the repository root under `tests/lua/ingame/`
+  (for example `test_panel.lua`, run through `tests/lua/run_ingame.py`).
 - Input over the new menu: the engine normally lets only main-menu
   elements (`globalid == TB_MENU_MAIN_GLOBALID`) receive pointer input
   while `TB_MENU_MAIN_ISOPEN == 1`. Scope-created elements set
@@ -196,7 +197,11 @@ elements — check the return value instead of assuming the handler ran.
   `reset`, `results`), and UI helpers (`find`, `mustFind`, `tree`,
   `snapshot`, `click`, `hover`, `rightClick`, `focus`, `typeText`,
   `setText`, `getText`, `getValue`, `setValue`, `waitFrames`/`after`,
-  `findInTree`, `dump`, `log`). Typical shape:
+  `findInTree`, `dump`, `log`). The test helpers are test-only code kept
+  out of shipped game data: source lives at
+  `tests/lua/support/toriui/uitest.lua` and `tests/lua/run_ingame.py`
+  installs it into the temporary test runtime as `toriui/uitest.lua`.
+  Typical shape:
 
   ```lua
   local T = require("toriui.uitest")
@@ -217,16 +222,20 @@ elements — check the return value instead of assuming the handler ran.
   under `--test` in a `TB_TESTS` test build the game exits with code 0
   when all tests pass and 1 when any fail or none ran. Without `--test`
   or in a release build, `T.finish` is a no-op.
-  See `data/script/toriui/examples/test_panel.lua`, `tests/lua/ingame/`
+  See `tests/lua/ingame/test_panel.lua`, `tests/lua/ingame/uitest_smoke.lua`
   and `tests/lua/run_ingame.py` in the repository root; the headless
   suite runs via `tests/lua/run.sh` / `make test-lua` (benchmark:
   `tests/lua/bench_ui_perf.lua`).
-  Check `uitest.lua` for exact signatures in your build.
-- Validation: unknown/mistyped option names are logged via `Files.LogError`
-  (with a nearest-name suggestion, e.g. `bgcolor` → `bgColor`) and stored in
-  `UIElement.lastWarning`. Set `UIElement.strict = true` while developing to
-  turn unknown options into Lua errors. Missing/invalid `pos`/`size` and
-  duplicate `id`s always raise clear errors.
+  Check `tests/lua/support/toriui/uitest.lua` for exact signatures.
+- Validation: `UIElement.new()` is tolerant by default like the original
+  core (unknown/legacy options are ignored silently, and partial/named
+  geometry or non-string/duplicate `id`s do not raise). Set
+  `UIElement.debugOptions = true` while developing to log unknown/mistyped
+  option warnings via `Files.LogError` (with a nearest-name suggestion,
+  e.g. `bgcolor` → `bgColor`) and store the last one in
+  `UIElement.lastWarning`; set `UIElement.strict = true` to turn those
+  warnings (plus invalid `id`s and duplicate `id`s) into Lua errors.
+  Missing `pos`/`size` still raise clear errors.
 - Common failures: clicking a hidden/inactive element (returns
   `false`), typing into a text field that does not have focus
   (`:focus()` first), duplicate ids, reusing another script's
@@ -317,9 +326,12 @@ UI coordinates (same space as `ui.tree` bounds) and dispatch through the
 same hook dispatcher as real input. `window.resize` uses the deferred
 resolution path (`dsResolutionDeferred`; the game reloads graphics/
 display on the next frame, which can unload script hooks like any normal
-resolution change). The Lua side lives in `toriui/agent.lua`. This is a
-local, stdio-only dev/testing channel — it binds no network socket — and
-only exists in `TB_TESTS` test builds.
+resolution change). The Lua side lives at
+`tests/lua/support/toriui/agent.lua` in the repository root and is
+installed into the test runtime as `toriui/agent.lua` by
+`tests/lua/run_ingame.py` (test-only code, not shipped with the game).
+This is a local, stdio-only dev/testing channel — it binds no network
+socket — and only exists in `TB_TESTS` test builds.
 
 ## Compatibility
 

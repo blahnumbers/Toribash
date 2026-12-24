@@ -23,10 +23,11 @@ copy-paste example. New scripts should prefer the
 `confirm`, `tooltip`, draggable `window`, and layout helpers like
 `layoutGrid`/`layoutWrap`/`layoutStack`/`anchor`/`autoSize`), falling
 back to low-level [UIElement](UIELEMENT.md) when needed. Tests can use
-**`toriui/uitest.lua`** (assertions plus find/click/type helpers and
-`--test` exit-code runs), copy-ready examples live in
-`data/script/toriui/examples/`, and native functions are listed in
-[NATIVE_API.md](NATIVE_API.md).
+**`tests/lua/support/toriui/uitest.lua`** (assertions plus find/click/type
+helpers and `--test` exit-code runs; installed into test runtimes by
+`tests/lua/run_ingame.py`), copy-ready examples live in
+`data/script/toriui/examples/`, tests live under `tests/lua/`, and native
+functions are listed in [NATIVE_API.md](NATIVE_API.md).
 
 ## Documentation Files
 
@@ -53,7 +54,7 @@ back to low-level [UIElement](UIELEMENT.md) when needed. Tests can use
 
 #### [Agent Guide](AGENT_GUIDE.md) & [Native API](NATIVE_API.md) - Scripting for Agents/LLMs
 
-- `toriui/ui.lua` facade (`UI.scope`, widgets including slider/dropdown/list/modal/confirm/tooltip/window, layout/anchors, auto cleanup) and `toriui/uitest.lua` (test helpers/assertions and `--test` exit-code runner)
+- `toriui/ui.lua` facade (`UI.scope`, widgets including slider/dropdown/list/modal/confirm/tooltip/window, layout/anchors, auto cleanup) and test helpers under `tests/lua/support/toriui/` (installed into test runtimes by `tests/lua/run_ingame.py`; `--test` exit-code runner)
 - Copy-ready examples in `data/script/toriui/examples/`
 - Element `id`s, tree introspection (`UIElement.find`/`getTree`/`dumpTree`) and synthetic actions (`:click()`, `:typeText()`, injectors)
 - Generated native C++ Lua function list ([NATIVE_API.md](NATIVE_API.md))

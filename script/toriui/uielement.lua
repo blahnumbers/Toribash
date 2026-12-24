@@ -143,10 +143,6 @@ _G.UIElementTextureIndex = _G.UIElementTextureIndex or 0
 -- Default texture that will be used for fallback by `UIElement:updateTexture()`
 _G.UIElementDefaultTexture = "../textures/menu/logos/toribash.tga"
 
--- Per-globalid root cache used by drawVisuals() instead of scanning all of
--- UIElementManager on every draw call.
-_G.UIElementRootsByGlobalId = _G.UIElementRootsByGlobalId or {}
-
 -- Text measurement cache (keyed by font + string); cleared on resolution
 -- changes / graphics reload.
 local _stringLengthCache = {}
@@ -230,73 +226,6 @@ local function listRemove(list, elem, indexField)
 	return true
 end
 
-local function markSubtreeDirty(node)
-	node.__subtreeDirty = true
-	if (node.parent ~= nil) then
-		node.__positionDirty = true
-	end
-	for _, v in ipairs(node.child) do
-		markSubtreeDirty(v)
-	end
-end
-
-local function addRootToCache(root)
-	local cache = UIElementRootsByGlobalId[root.globalid]
-	if (cache == nil) then
-		cache = {}
-		UIElementRootsByGlobalId[root.globalid] = cache
-	end
-	local idx = #cache + 1
-	cache[idx] = root
-	root.__rootCacheGlobalId = root.globalid
-	root.__rootCacheIndex = idx
-end
-
-local function removeRootFromCache(root)
-	local gid = root.__rootCacheGlobalId or root.globalid
-	local cache = UIElementRootsByGlobalId[gid]
-	if (cache == nil) then
-		return false
-	end
-	local idx = root.__rootCacheIndex
-	if (type(idx) ~= "number" or cache[idx] ~= root) then
-		idx = nil
-		for i = 1, #cache do
-			if (cache[i] == root) then
-				idx = i
-				break
-			end
-		end
-		if (idx == nil) then
-			root.__rootCacheIndex = nil
-			root.__rootCacheGlobalId = nil
-			return false
-		end
-	end
-	table.remove(cache, idx)
-	for i = idx, #cache do
-		cache[i].__rootCacheIndex = i
-	end
-	root.__rootCacheIndex = nil
-	root.__rootCacheGlobalId = nil
-	return true
-end
-
-local function getRootsForGlobalId(globalid)
-	local cache = UIElementRootsByGlobalId[globalid]
-	if (cache == nil) then
-		cache = {}
-		UIElementRootsByGlobalId[globalid] = cache
-		for _, v in ipairs(UIElementManager) do
-			if (v.parent == nil and v.globalid == globalid) then
-				addRootToCache(v)
-			end
-		end
-		cache = UIElementRootsByGlobalId[globalid]
-	end
-	return cache
-end
-
 if (not UIElement) then
 	---@class UIElementSize
 	---@field w number
@@ -360,7 +289,7 @@ if (not UIElement) then
 	---@field role string Optional semantic role metadata (e.g. "button", "textfield")
 	---@field label string Optional accessible/semantic label metadata
 	---@field meta any Optional arbitrary metadata stored on the element
-	---@field text string Optional initial text stored on the element (`elem.text`)
+	---@field text string Optional initial text stored privately and returned by `getText()` (does not overwrite script-owned `elem.text`)
 	---@field value any Optional initial value stored on the element (`elem.value`)
 
 	---**Toribash GUI elements manager class**
@@ -682,6 +611,7 @@ UIElement.btnUpOutside = function(buttonId, x, y) end
 UIElement._byId = UIElement._byId or {}
 if (UIElement._nextUid == nil) then UIElement._nextUid = 1 end
 if (UIElement.strict == nil) then UIElement.strict = false end
+if (UIElement.debugOptions == nil) then UIElement.debugOptions = false end
 
 ---@param v any
 ---@return string
@@ -915,66 +845,85 @@ function UIElement.new(_self, o)
 		end
 	end
 
-	-- Validate options before mutating/registering anything.
-	local _optOk, _optWarnings = _validateOptionsInternal(o, false)
-	if (not _optOk) then
-		UIElement.lastWarning = _optWarnings[#_optWarnings]
-		if (UIElement.strict) then
-			error("UIElement.new(): strict option validation failed: " .. table.concat(_optWarnings, "; "))
-		end
-		for _, _warning in ipairs(_optWarnings) do
-			_logOptionWarning(_warning)
+	-- Validation/logging is opt-in: by default UIElement.new() ignores unknown
+	-- or legacy options just like the original core did, so old scripts keep
+	-- working. Set UIElement.strict = true for errors while developing, or
+	-- UIElement.debugOptions = true to log warnings without raising.
+	local _isStrict = UIElement.strict == true
+	local _isDebug = UIElement.debugOptions == true
+	if (_isStrict or _isDebug) then
+		local _optOk, _optWarnings = _validateOptionsInternal(o, true)
+		if (not _optOk) then
+			UIElement.lastWarning = _optWarnings[#_optWarnings]
+			if (_isStrict) then
+				error("UIElement.new(): strict option validation failed: " .. table.concat(_optWarnings, "; "))
+			end
+			for _, _warning in ipairs(_optWarnings) do
+				_logOptionWarning(_warning)
+			end
 		end
 	end
 	if (o.parent ~= nil and type(o.parent) ~= "table") then
 		error("UIElement.new(): option 'parent' must be a UIElement table (got " .. _describeValue(o.parent) .. ")")
 	end
-	if (o.id ~= nil) then
-		if (type(o.id) ~= "string") then
-			error("UIElement.new(): option 'id' must be a string (got " .. _describeValue(o.id) .. ")")
-		end
+	if (_isStrict and o.id ~= nil and type(o.id) ~= "string") then
+		error("UIElement.new(): option 'id' must be a string (got " .. _describeValue(o.id) .. ")")
+	end
+	if (type(o.id) == "string") then
 		local _existing = UIElement._byId and UIElement._byId[o.id]
 		if (_existing ~= nil and not _existing.destroyed) then
-			error("UIElement.new(): duplicate id '" .. o.id .. "'")
+			if (_isStrict) then
+				error("UIElement.new(): duplicate id '" .. o.id .. "'")
+			elseif (_isDebug) then
+				_logOptionWarning("UIElement.new(): duplicate id '" .. o.id .. "'")
+			end
 		end
 	end
-	-- Parse geometry (array and named forms) before any registration/mutation.
-	local _posX, _posY, _posZ, _posErr
+	-- Lenient geometry parsing preserves the original core's accepted inputs
+	-- (partial array/named tables, extra ignored keys, non-string ids).
+	local function _lenientNumber(v)
+		if (v == nil) then return nil end
+		local n = tonumber(v)
+		if (n ~= nil) then return n end
+		return v
+	end
+	local function _pairField(value, index, name, altName)
+		if (value[index] ~= nil) then return value[index] end
+		if (value[name] ~= nil) then return value[name] end
+		if (altName ~= nil and value[altName] ~= nil) then return value[altName] end
+		return nil
+	end
+	local _posX, _posY, _posZ
 	if (o.pos ~= nil) then
-		_posX, _posY, _posZ, _posErr = _parsePosValue(o.pos)
+		if (type(o.pos) == "table") then
+			_posX = _lenientNumber(_pairField(o.pos, 1, "x"))
+			_posY = _lenientNumber(_pairField(o.pos, 2, "y"))
+			_posZ = _lenientNumber(_pairField(o.pos, 3, "z"))
+		end
 	elseif (o.shift ~= nil) then
-		_posX, _posY, _posErr = _parseShiftValue(o.shift)
-		if (_posErr == nil) then
-			_posErr = nil
-		else
-			-- Present the failure against the option the caller actually supplied.
-			_posErr = string.gsub(_posErr, "^option 'shift'", "option 'pos'/'shift'", 1)
+		if (type(o.shift) == "table") then
+			_posX = _lenientNumber(_pairField(o.shift, 1, "x"))
+			_posY = _lenientNumber(_pairField(o.shift, 2, "y"))
 		end
 	else
 		error("UIElement.new(): option 'pos' is required and must be {x, y} or {x=..., y=...} (got nil)")
 	end
-	if (_posErr ~= nil) then
-		error("UIElement.new(): " .. _posErr)
-	end
-	local _sizeW, _sizeH, _sizeErr
+	local _sizeW, _sizeH
 	if (o.size ~= nil) then
-		_sizeW, _sizeH, _, _sizeErr = _parseSizeValue(o.size)
-		if (_sizeErr ~= nil) then
-			error("UIElement.new(): " .. _sizeErr)
+		if (type(o.size) == "table") then
+			_sizeW = _lenientNumber(_pairField(o.size, 1, "w", "width"))
+			_sizeH = _lenientNumber(_pairField(o.size, 2, "h", "height"))
 		end
 	elseif (o.pos == nil and o.shift ~= nil and o.parent ~= nil and type(o.parent.size) == "table" and o.parent.size.w ~= nil and o.parent.size.h ~= nil) then
 		-- Additive convenience mirroring addChild(): derive size from parent minus 2*shift.
-		_sizeW = o.parent.size.w - _posX * 2
-		_sizeH = o.parent.size.h - _posY * 2
+		_sizeW = o.parent.size.w - (_posX or 0) * 2
+		_sizeH = o.parent.size.h - (_posY or 0) * 2
 	elseif (not (o.parent and o.parent.viewport)) then
 		error("UIElement.new(): option 'size' is required and must be {w, h}, {w=..., h=...} or {width=..., height=...} (got nil)")
 	end
-	local _atlasParsed, _atlasErr
-	if (o.atlas ~= nil) then
-		_atlasParsed, _atlasErr = _parseAtlasValue(o.atlas)
-		if (_atlasErr ~= nil) then
-			error("UIElement.new(): " .. _atlasErr)
-		end
+	local _atlasParsed
+	if (type(o.atlas) == "table") then
+		_atlasParsed = _parseAtlasValue(o.atlas)
 	end
 
 	---@type UIElement
@@ -991,11 +940,11 @@ function UIElement.new(_self, o)
 	local _uid = UIElement._nextUid or 1
 	elem._uid = _uid
 	UIElement._nextUid = _uid + 1
-	if (o.id ~= nil) then elem.id = o.id end
+	if (type(o.id) == "string") then elem.id = o.id end
 	if (o.role ~= nil) then elem.role = o.role end
 	if (o.label ~= nil) then elem.label = o.label end
 	if (o.meta ~= nil) then elem.meta = o.meta end
-	if (o.text ~= nil) then elem.text = o.text end
+	if (o.text ~= nil) then elem._text = o.text end
 	if (o.value ~= nil) then elem.value = o.value end
 
 	if (o.alwaysReceiveInput) then
@@ -1007,11 +956,6 @@ function UIElement.new(_self, o)
 		elem.uiColor = o.parent.uiColor
 		elem.uiShadowColor = o.parent.uiShadowColor
 		table.insert(elem.parent.child, elem)
-		local parentLink = elem.parent
-		while (parentLink ~= nil) do
-			parentLink.__subtreeDirty = true
-			parentLink = parentLink.parent
-		end
 		if (o.parent.viewport) then
 			elem.pos.x = _posX
 			elem.pos.y = _posY
@@ -1055,7 +999,14 @@ function UIElement.new(_self, o)
 		elem.drawMode = o.imageAtlas and 2 or elem.drawMode
 		elem.imageColor = o.imageColor or { 1, 1, 1, 1 }
 
-		elem.atlas = _atlasParsed or {}
+		local _atlas = type(o.atlas) == "table" and o.atlas or {}
+		if (_atlasParsed ~= nil) then
+			if (_atlas.x == nil) then _atlas.x = _atlasParsed.x end
+			if (_atlas.y == nil) then _atlas.y = _atlasParsed.y end
+			if (_atlas.w == nil) then _atlas.w = _atlasParsed.w end
+			if (_atlas.h == nil) then _atlas.h = _atlasParsed.h end
+		end
+		elem.atlas = _atlas
 		elem.atlas.x = elem.atlas.x or 0
 		elem.atlas.y = elem.atlas.y or 0
 		elem.atlas.w = elem.atlas.w or (elem.size and elem.size.w)
@@ -1076,7 +1027,7 @@ function UIElement.new(_self, o)
 		---@diagnostic disable-next-line: assign-type-mismatch
 		elem.textfieldstr = (function()
 			local initial = o.textfieldstr
-			if (initial == nil) then initial = elem.text end
+			if (initial == nil and (type(o.text) == "string" or type(o.text) == "number")) then initial = o.text end
 			if (initial == nil and (type(o.value) == "string" or type(o.value) == "number")) then initial = o.value end
 			if (type(initial) == "table") then
 				if (initial[1] == nil) then initial[1] = "" end
@@ -1086,7 +1037,6 @@ function UIElement.new(_self, o)
 			end
 			return { "" }
 		end)()
-		elem.text = elem.textfieldstr[1]
 		elem.inputType = o.inputType or KEYBOARD_INPUT.ASCII
 		elem.autoCompletion = o.autoCompletion == nil and true or o.autoCompletion
 		elem.returnKeyType = o.returnKeyType or KEYBOARD_RETURN.DEFAULT
@@ -1175,7 +1125,6 @@ function UIElement.new(_self, o)
 	---Only add root elements to UIElementManager to decrease table traversal speed
 	if (elem.parent == nil) then
 		listInsert(UIElementManager, elem, "__managerIndex")
-		addRootToCache(elem)
 	end
 
 	-- Display is enabled by default, comment this out to disable
@@ -1192,7 +1141,10 @@ function UIElement.new(_self, o)
 
 	if (elem.id ~= nil) then
 		UIElement._byId = UIElement._byId or {}
-		UIElement._byId[elem.id] = elem
+		local _existing = UIElement._byId[elem.id]
+		if (_existing == nil or _existing.destroyed or _existing == elem) then
+			UIElement._byId[elem.id] = elem
+		end
 	end
 
 	return elem
@@ -1297,8 +1249,10 @@ local function _textOf(elem)
 	if (elem.textfield and type(elem.textfieldstr) == "table" and elem.textfieldstr[1] ~= nil) then
 		return elem.textfieldstr[1]
 	end
-	if (elem.text ~= nil) then return elem.text end
-	if (elem.str ~= nil) then return elem.str end
+	if (elem._adaptedText ~= nil) then return elem._adaptedText end
+	if (elem._text ~= nil) then return elem._text end
+	if (elem.text ~= nil and type(elem.text) ~= "table") then return elem.text end
+	if (elem.str ~= nil and type(elem.str) ~= "table") then return elem.str end
 	return nil
 end
 
@@ -1315,21 +1269,18 @@ local function _setTextOf(elem, text)
 		elem.textfieldstr[1] = asString
 		elem.textfieldindex = _utf8Len(asString)
 		elem.str, elem.dispstr, elem.strindices = nil, nil, nil
-		elem.text = asString
 		return elem
 	end
 	if (type(elem._adaptedTextApply) == "function") then
 		elem._adaptedTextApply(asString)
-		elem.text = asString
 		return elem
 	end
 	if (type(elem._adaptedTextSettings) == "table" and type(elem.addAdaptedText) == "function") then
 		local s = elem._adaptedTextSettings
 		elem:addAdaptedText(s.override, asString, s.x, s.y, s.font, s.align, s.maxscale, s.minscale, s.intensity, s.shadow, s.col1, s.col2, s.textfield, s.baselineScale)
-		elem.text = asString
 		return elem
 	end
-	elem.text = storedText
+	elem._text = storedText
 	elem.str, elem.dispstr, elem.strindices = nil, nil, nil
 	return elem
 end
@@ -1883,9 +1834,6 @@ function UIElement.typeText(target, text)
 	end
 	if (elem.textInputCustom ~= nil) then
 		elem.textInputCustom()
-	end
-	if (type(elem.textfieldstr) == "table" and elem.textfieldstr[1] ~= nil) then
-		elem.text = elem.textfieldstr[1]
 	end
 	return true
 end
@@ -2512,9 +2460,6 @@ function UIElement:kill(childOnly)
 	if (self.__managerIndex ~= nil) then
 		listRemove(UIElementManager, self, "__managerIndex")
 	end
-	if (self.__rootCacheGlobalId ~= nil) then
-		removeRootFromCache(self)
-	end
 
 	-- Unregister user id and safely remove from handler lists if still present
 	-- (hide(true) may early-return for an already-hidden element).
@@ -2534,24 +2479,13 @@ end
 
 ---Updates position for all children of current UIElement
 function UIElement:updatePos()
-	if (self.parent and self.__positionDirty) then
+	if (self.parent) then
 		self:updateChildPos()
 	end
-	if (not self.__subtreeDirty or self.viewport) then
-		return
+	if (self.viewport) then return end
+	for _, v in ipairs(self.child) do
+		v:updatePos()
 	end
-	local children = self.child
-	local anyDirty = false
-	for i = 1, #children do
-		local v = children[i]
-		if (v.__positionDirty or v.__subtreeDirty) then
-			v:updatePos()
-			if (v.__positionDirty or v.__subtreeDirty) then
-				anyDirty = true
-			end
-		end
-	end
-	self.__subtreeDirty = anyDirty
 end
 
 ---Clears text field data and resets index to 0
@@ -3145,8 +3079,7 @@ end
 ---@return integer
 ---@see UIElement.keyboardHooks
 function UIElement.handleKeyUp(key)
-	for i = #UIKeyboardHandler, 1, -1 do
-		local v = UIKeyboardHandler[i]
+	for _, v in ipairs(table.reverse(UIKeyboardHandler)) do
 		if (v ~= nil and v.keyboard == true) then
 			v.keyUp(key)
 			if (v.keyUpCustom) then
@@ -3166,8 +3099,7 @@ end
 ---@return integer
 ---@see UIElement.keyboardHooks
 function UIElement.handleKeyDown(key)
-	for i = #UIKeyboardHandler, 1, -1 do
-		local v = UIKeyboardHandler[i]
+	for _, v in ipairs(table.reverse(UIKeyboardHandler)) do
 		if (v ~= nil and v.keyboard == true) then
 			v.keyDown(key)
 			if (v.keyDownCustom) then
@@ -3187,8 +3119,7 @@ end
 ---@return integer
 ---@see UIElement.keyboardHooks
 function UIElement.handleInput(input)
-	for i = #UIKeyboardHandler, 1, -1 do
-		local v = UIKeyboardHandler[i]
+	for _, v in ipairs(table.reverse(UIKeyboardHandler)) do
 		if (v ~= nil and v.keyboard == true and v.textfield) then
 			v.textInput(input)
 			if (v.textInputCustom) then
@@ -3344,8 +3275,7 @@ function UIElement.handleMouseDn(btn, x, y)
 	for _, v in ipairs(UIKeyboardHandler) do
 		v.keyboard = v.permanentListener
 	end
-	for i = #UIMouseHandler, 1, -1 do
-		local v = UIMouseHandler[i]
+	for _, v in ipairs(table.reverse(UIMouseHandler)) do
 		if (v ~= nil and v:shouldReceiveInput()) then
 			if (x > v.pos.x and x < v.pos.x + v.size.w and y > v.pos.y and y < v.pos.y + v.size.h and btn < 4) then
 				if (v.downSound) then
@@ -3378,8 +3308,7 @@ end
 function UIElement.handleMouseUp(btn, x, y)
 	local actionTriggered = false
 	local handled = false
-	for i = #UIMouseHandler, 1, -1 do
-		local v = UIMouseHandler[i]
+	for _, v in ipairs(table.reverse(UIMouseHandler)) do
 		if (v ~= nil and v:shouldReceiveInput()) then
 			if (v.hoverState == BTN_DN and btn == 1) then
 				v.hoverState = BTN_NONE
@@ -3420,8 +3349,7 @@ function UIElement.handleMouseHover(x, y)
 	local disable = nil
 	MOUSE_X, MOUSE_Y = x, y
 
-	for i = #UIMouseHandler, 1, -1 do
-		local v = UIMouseHandler[i]
+	for _, v in ipairs(table.reverse(UIMouseHandler)) do
 		if (v ~= nil and v:shouldReceiveInput()) then
 			if (v.hoverState == BTN_DN) then
 				disable = v.hoverThrough ~= true
@@ -3498,7 +3426,7 @@ end
 
 ---Internal function to update position of current UIElement based on its parent movement
 function UIElement:updateChildPos()
-	if (self.parent.viewport or not self.__positionDirty) then
+	if (self.parent == nil or self.parent.viewport or not self.__positionDirty) then
 		return
 	end
 	if (self.shift.x < 0) then
@@ -3619,7 +3547,7 @@ function UIElement:addAdaptedText(override, str, x, y, font, align, maxscale, mi
 
 	local applyAdaptedText = function(newStr)
 		newStr = tostring(newStr)
-		self.text = newStr
+		self._adaptedText = newStr
 		adaptedSettings.str = newStr
 		self.str, self.dispstr, self.strindices = nil, nil, nil
 		local scale = maxscale or 1
