@@ -3831,6 +3831,9 @@ end
 ---@param default? string Fallback texture path
 ---@param noreload? boolean If true, will not check if existing texture should be unloaded
 function UIElement:updateImage(image, default, noreload)
+	if (not self.imageColor) then
+		self.imageColor = { 1, 1, 1, 1 }
+	end
 	require("system.iofiles")
 	local default = default or UIElementDefaultTexture
 	local filename
@@ -3869,9 +3872,6 @@ function UIElement:updateImage(image, default, noreload)
 		self.bgImage = load_texture(UIElementDefaultTexture)
 		return
 	end
-	if (not self.imageColor) then
-		self.imageColor = { 1, 1, 1, 1 }
-	end
 
 	local tempicon = Files.Open("../" .. filename)
 	if (not tempicon.data) then
@@ -3901,15 +3901,15 @@ end
 ---@param color2 Color
 ---@param gradientMode ?PlayerBody
 function UIElement:updateImageGradient(color1, color2, gradientMode)
+	if (not self.imageColor) then
+		self.imageColor = { 1, 1, 1, 1 }
+	end
 	if (color1 == nil or color2 == nil) then return end
 	if (self.bgImage ~= nil) then
 		self:updateImage(nil)
 	end
 	if (UIElementTextureIndex > 253) then
 		return
-	end
-	if (not self.imageColor) then
-		self.imageColor = { 1, 1, 1, 1 }
 	end
 
 	local textureid = generate_texture_gradient(color1[1], color1[2], color1[3], color1[4], color2[1], color2[2], color2[3], color2[4], gradientMode or 0)

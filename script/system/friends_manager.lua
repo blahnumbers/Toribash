@@ -70,13 +70,13 @@ function Friends:getOnline(viewElement)
 			v.online = false
 			for _, n in pairs(onlinePlayers) do
 				local pInfo = PlayerInfo.Get(n.username)
-				if (utf8.lower(pInfo.username) == utf8.lower(v.username)) then
+				if (utf8.safe_lower(pInfo.username) == utf8.safe_lower(v.username)) then
 					v.online = true
 					v.room = n.room
 					break
 				end
 				if (pInfo.clan.tag ~= "" and (v.username:match("%b()") or v.username:match("%b[]") or v.username:match("%b{}"))) then
-					if (utf8.lower(pInfo.clan.tag) == utf8.lower(v.username:gsub("%W", ""))) then
+					if (utf8.safe_lower(pInfo.clan.tag) == utf8.safe_lower(v.username:gsub("%W", ""))) then
 						table.insert(clanFriends, { username = n.username, online = true, room = n.room })
 					end
 				end
@@ -86,7 +86,7 @@ function Friends:getOnline(viewElement)
 		-- Remove duplicate entries when one of friends is also found during clan friends search
 		for _, v in pairs(self.FriendsList) do
 			for n = #clanFriends, 1, -1 do
-				if (v.username == utf8.lower(PlayerInfo.Get(clanFriends[n].username).username)) then
+				if (utf8.safe_lower(v.username) == utf8.safe_lower(PlayerInfo.Get(clanFriends[n].username).username)) then
 					table.remove(clanFriends, n)
 				end
 			end
@@ -156,7 +156,7 @@ end
 ---Adds a user to friends list
 ---@param player string
 function Friends:addFriend(player)
-	local friend = { username = utf8.lower(player), online = false, room = false }
+	local friend = { username = utf8.safe_lower(player), online = false, room = false }
 	table.insert(self.FriendsList, friend)
 	runCmd("addbuddy " .. friend.username, nil, CMD_ECHO_FORCE_DISABLED)
 end

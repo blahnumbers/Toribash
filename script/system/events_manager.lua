@@ -3055,10 +3055,11 @@ function EventsInternal.ShowBlindFightPrestige(_, x, y)
 		pos = { prestigeTitle.shift.x, prestigePrizesInfo.shift.y + prestigePrizesInfo.size.h },
 		size = { prestigeTitle.size.w, prizeDisplayHolder.size.h / 4 }
 	})
-	local numPrizes = #EventsInternal.BlindFight.prestigeRewards
-	local prizeWidth = math.min(prestigePrizesHolder.size.w / numPrizes, prestigePrizesHolder.size.h)
+	local prestigeRewards = EventsInternal.BlindFight.prestigeRewards or {}
+	local numPrizes = #prestigeRewards
+	local prizeWidth = numPrizes > 0 and math.min(prestigePrizesHolder.size.w / numPrizes, prestigePrizesHolder.size.h) or prestigePrizesHolder.size.h
 	local shiftX = (prestigePrizesHolder.size.w - prizeWidth * numPrizes) / 2
-	for i, v in pairs(EventsInternal.BlindFight.prestigeRewards) do
+	for i, v in pairs(prestigeRewards) do
 		local prizeElementHolder = prestigePrizesHolder:addChild({
 			pos = { shiftX + (i - 1) * prizeWidth, (prestigePrizesHolder.size.h - prizeWidth + 10) / 2 },
 			size = { prizeWidth, prizeWidth - 10 }
