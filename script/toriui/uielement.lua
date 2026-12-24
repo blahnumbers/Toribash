@@ -4524,6 +4524,10 @@ _G.utf8.safe_find = function(s, pattern, init, plain)
 	return start, _end
 end
 
+local function pack_results(...)
+	return { n = select("#", ...), ... }
+end
+
 ---Returns the first match of `pattern` in the string. \
 ---Falls back to `string.match()` on UTF-8 decode failure.
 ---@param s string
@@ -4531,11 +4535,11 @@ end
 ---@param init ?integer
 ---@return string|integer|nil ...
 _G.utf8.safe_match = function(...)
-	local results = { pcall(utf8.match, ...) }
+	local results = pack_results(pcall(utf8.match, ...))
 	if (not results[1]) then
 		return string.match(...)
 	end
-	return unpack(results, 2)
+	return unpack(results, 2, results.n)
 end
 
 ---Returns a copy of the string with matches of `pattern` replaced. \
@@ -4547,17 +4551,20 @@ end
 ---@return string
 ---@return integer
 _G.utf8.safe_gsub = function(s, pattern, repl, n)
-	-- Check validity first so a callback replacement is never run twice
-	-- after a partial utf8.gsub pass fails on invalid source text.
-	local valid, len = false, nil
+	-- Only fall back to string.gsub() for invalid UTF-8 source/pattern;
+	-- replacement errors (including callback errors) must propagate, and a
+	-- callback must never run twice.
+	local valid_s, len_s = false, nil
 	if (type(s) == "string" or type(s) == "number") then
-		valid, len = pcall(utf8.len, s)
+		valid_s, len_s = pcall(utf8.len, s)
 	end
-	if (valid and len ~= nil) then
-		local results = { pcall(utf8.gsub, s, pattern, repl, n) }
-		if (results[1]) then
-			return unpack(results, 2)
-		end
+	local valid_p = false
+	if (valid_s and len_s ~= nil and (type(pattern) == "string" or type(pattern) == "number")) then
+		local ok_p, len_p = pcall(utf8.len, pattern)
+		valid_p = ok_p and len_p ~= nil
+	end
+	if (valid_s and len_s ~= nil and valid_p) then
+		return utf8.gsub(s, pattern, repl, n)
 	end
 	return string.gsub(s, pattern, repl, n)
 end
