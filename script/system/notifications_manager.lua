@@ -183,10 +183,10 @@ function Notifications:getNetworkNotifications()
 			local response = get_network_response()
 			local lines = {}
 			local pattern = '([^\n]+)'
-			local _ = utf8.safe_gsub(response, pattern, function(val) table.insert(lines, val) end)
+			local _ = utf8.gsub(response, pattern, function(val) table.insert(lines, val) end)
 
 			for _, ln in pairs(lines) do
-				local data_stream = { utf8.safe_match(ln, ("([^\t]*)\t?"):rep(5)) }
+				local data_stream = { utf8.match(ln, ("([^\t]*)\t?"):rep(5)) }
 				local pmId = data_stream[1] + 0
 				if (not in_array(pmId, cachedPmIds)) then
 					data_stream[6], data_stream[7] = Notifications:beautifySystemAccounts(data_stream[3])
@@ -241,7 +241,7 @@ function Notifications:showNotificationText(viewElement, notification)
 		local textString = textAdapt(v.text, 4, 0.8, listingHolder.size.w - (v.indent or 0) - 50)
 		local textLength = 0
 		for i = 1, #textString do
-			textLength = textLength + utf8.safe_len(textString[i])
+			textLength = textLength + utf8.len(textString[i])
 			local messageText = listingHolder:addChild({
 				pos = { 25 + (v.indent or 0), #listElements * elementHeight },
 				size = { listingHolder.size.w - (v.indent or 0) - 50, elementHeight }
@@ -269,16 +269,16 @@ function Notifications:showNotificationText(viewElement, notification)
 
 			for j, attch in pairs(attachments) do
 				if (attch.mbitidx == id) then
-					local textStringlen = utf8.safe_len(textString[i])
+					local textStringlen = utf8.len(textString[i])
 					if (textLength > attch.pos and attch.pos - textLength + textStringlen >= 0) then
-						local xPosAt = get_string_length(utf8.safe_sub(messageText.dispstr[1], 0, attch.pos - textLength + textStringlen), messageText.textFont) * messageText.textScale
+						local xPosAt = get_string_length(utf8.sub(messageText.dispstr[1], 0, attch.pos - textLength + textStringlen), messageText.textFont) * messageText.textScale
 						local linkText = attch.word
 						attachments[j].buttons = attachments[j].buttons or { }
 						if (math.ceil(get_string_length(attch.word, messageText.textFont) * messageText.textScale) > messageText.size.w - xPosAt) then
 							local lines = textAdapt(attch.word, messageText.textFont, messageText.textScale, messageText.size.w - xPosAt)
 							linkText = lines[1]
-							attachments[j].word = utf8.safe_gsub(attachments[j].word, "^" .. linkText, "")
-							attachments[j].pos = attachments[j].pos + utf8.safe_len(linkText)
+							attachments[j].word = utf8.gsub(attachments[j].word, "^" .. linkText, "")
+							attachments[j].pos = attachments[j].pos + utf8.len(linkText)
 						end
 						local button = messageText:addChild({
 							pos = { xPosAt, 0 },
@@ -389,15 +389,15 @@ function Notifications:fixBBCode(message)
 	local lastPos = 0
 	local skipWord = nil
 
-	local message = utf8.safe_gsub(message, "%'", "\'")
-	message = utf8.safe_gsub(message, "\n", "\n") -- hack to trick UIElement text drawing to accept multiple newlines
-	message = utf8.safe_gsub(message, "&#%d%d%d%d;", "") -- remove unicode symbols that we cannot render
-	local _ = utf8.safe_gsub(message, pattern, function(match)
+	local message = utf8.gsub(message, "%'", "\'")
+	message = utf8.gsub(message, "\n", "\n") -- hack to trick UIElement text drawing to accept multiple newlines
+	message = utf8.gsub(message, "&#%d%d%d%d;", "") -- remove unicode symbols that we cannot render
+	local _ = utf8.gsub(message, pattern, function(match)
 			local sPos, ePos
 			pcall(function()
-				local matchcln = utf8.safe_gsub(match, "[('.?%[%])%*]", "%%%1")
-				sPos, ePos = utf8.safe_find(message, matchcln, lastPos)
-				local matchlwr = utf8.safe_lower(match)
+				local matchcln = utf8.gsub(match, "[('.?%[%])%*]", "%%%1")
+				sPos, ePos = utf8.find(message, matchcln, lastPos)
+				local matchlwr = utf8.lower(match)
 				if (matchlwr == "[/img]") then
 					skipWord = "~IMAGE~"
 				else
@@ -405,42 +405,42 @@ function Notifications:fixBBCode(message)
 				end
 
 				if (not skipWord) then
-					messagebits[#messagebits].text = messagebits[#messagebits].text .. utf8.safe_sub(message, lastPos, sPos - 1)
+					messagebits[#messagebits].text = messagebits[#messagebits].text .. utf8.sub(message, lastPos, sPos - 1)
 				else
 					messagebits[#messagebits].text = messagebits[#messagebits].text .. skipWord
 				end
 
-				if (utf8.safe_find(matchlwr, "%[url=") == 1 and utf8.safe_find(match, "toribash.com") ~= nil) then
+				if (utf8.find(matchlwr, "%[url=") == 1 and utf8.find(match, "toribash.com") ~= nil) then
 					table.insert(attachments, {
-						pos = utf8.safe_len(messagebits[#messagebits].text),
-						url = utf8.safe_gsub(match, "^%[%w+=['\"]?([^'\"]*)['\"]?%]", "%1"),
+						pos = utf8.len(messagebits[#messagebits].text),
+						url = utf8.gsub(match, "^%[%w+=['\"]?([^'\"]*)['\"]?%]", "%1"),
 						mbitidx = #messagebits
 					})
-					if (utf8.safe_find(attachments[#attachments].url, "tori_inventory") ~= nil) then
+					if (utf8.find(attachments[#attachments].url, "tori_inventory") ~= nil) then
 						attachments[#attachments].isInventory = true
 					end
-					if (utf8.safe_find(attachments[#attachments].url, "^http") == nil) then
+					if (utf8.find(attachments[#attachments].url, "^http") == nil) then
 						attachments[#attachments].url = "https://" .. attachments[#attachments].url
 					end
 				end
-				if (utf8.safe_find(matchlwr, "%[/url") == 1) then
+				if (utf8.find(matchlwr, "%[/url") == 1) then
 					-- Safety check for broken links
 					if (attachments[#attachments] and not attachments[#attachments].word) then
-						attachments[#attachments].word = utf8.safe_sub(message, lastPos, sPos - 1)
+						attachments[#attachments].word = utf8.sub(message, lastPos, sPos - 1)
 					end
 				end
 
-				if (utf8.safe_find(matchlwr, "%[quote") == 1) then
+				if (utf8.find(matchlwr, "%[quote") == 1) then
 					messagebits[#messagebits + 1] = { text = '', quote = true, indent = 50 }
 				end
-				if (utf8.safe_find(matchlwr, "%[/quote") == 1) then
+				if (utf8.find(matchlwr, "%[/quote") == 1) then
 					messagebits[#messagebits + 1] = { text = '' }
 				end
 
-				if (utf8.safe_find(matchlwr, "%[%*") == 1) then
+				if (utf8.find(matchlwr, "%[%*") == 1) then
 					messagebits[#messagebits + 1] = { text = '', list = true, indent = 30 }
 				end
-				if (utf8.safe_find(matchlwr, "%[/list") == 1) then
+				if (utf8.find(matchlwr, "%[/list") == 1) then
 					messagebits[#messagebits + 1] = { text = '' }
 				end
 			end)
@@ -449,7 +449,7 @@ function Notifications:fixBBCode(message)
 				lastPos = ePos + 1
 			end
 		end)
-	messagebits[#messagebits].text = messagebits[#messagebits].text .. utf8.safe_sub(message, lastPos)
+	messagebits[#messagebits].text = messagebits[#messagebits].text .. utf8.sub(message, lastPos)
 
 	return messagebits, attachments
 end
@@ -520,7 +520,7 @@ function Notifications:getTotalNotifications(forceReload)
 	-- Update once per 2 minutes or with force reload
 	if (Notifications.LastUpdate.count + 120 < os.clock_real() or forceReload) then
 		Request:queue(function() get_notifications_count() end, "net_notifications", function()
-				local count = utf8.safe_gsub(get_network_response(), "TOTALMSGS[^%d]*(%d+)[^%d]*", "%1")
+				local count = utf8.gsub(get_network_response(), "TOTALMSGS[^%d]*(%d+)[^%d]*", "%1")
 				TB_MENU_NOTIFICATIONS_UNREAD_COUNT = tonumber(count) or 0
 				if (TB_MENU_NOTIFICATIONS_UNREAD_COUNT > 0) then
 					local notificationsCountWidth = get_string_length("" .. (TB_MENU_NOTIFICATIONS_COUNT + TB_MENU_NOTIFICATIONS_UNREAD_COUNT), 4)

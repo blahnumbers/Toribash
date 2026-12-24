@@ -1399,7 +1399,7 @@ function Store:showInventoryItem(item)
 			pos = { 69, 0 },
 			size = { itemInfo.size.w - 69, itemInfo.size.h }
 		})
-		itemDescription:addAdaptedText(true, TB_MENU_LOCALIZED.STOREFLAMEBODYPART .. " ".. utf8.safe_lower(item.bodypartname) .. "\n" .. TB_MENU_LOCALIZED.STOREFLAMEID .. ": " .. item.flameid, nil, nil, 4, LEFTMID, 0.7)
+		itemDescription:addAdaptedText(true, TB_MENU_LOCALIZED.STOREFLAMEBODYPART .. " ".. utf8.lower(item.bodypartname) .. "\n" .. TB_MENU_LOCALIZED.STOREFLAMEID .. ": " .. item.flameid, nil, nil, 4, LEFTMID, 0.7)
 	else
 		local itemNameStr = itemData.itemname
 		if (itemData.catid == StoreCategory.Objects3D) then
@@ -6008,7 +6008,9 @@ end
 function Store:showSectionItems(viewElement, catid, searchString, itemsList, itemShown)
 	viewElement:kill(true)
 
-	searchString = utf8.safe_lower(searchString or "")
+	if (pcall(function() searchString = utf8.lower(searchString or "") end) == false) then
+		searchString = ""
+	end
 	itemShown = itemShown or false
 
 	local sectionItems = { }
@@ -6249,7 +6251,7 @@ function Store:showSearchResults(viewElement, searchResults, searchString)
 			size = { viewElement.size.w - 10, viewElement.size.h },
 			bgColor = TB_MENU_DEFAULT_BG_COLOR
 		})
-		emptyMessage:addAdaptedText(false, utf8.safe_len(searchString) >= 3 and TB_MENU_LOCALIZED.STORESEARCHNOITEMS or TB_MENU_LOCALIZED.STORESEARCHSTRINGSHORT, nil, nil, FONTS.BIG)
+		emptyMessage:addAdaptedText(false, utf8.len(searchString) >= 3 and TB_MENU_LOCALIZED.STORESEARCHNOITEMS or TB_MENU_LOCALIZED.STORESEARCHSTRINGSHORT, nil, nil, FONTS.BIG)
 		TBMenu:addBottomBloodSmudge(emptyMessage, 1)
 		return
 	end

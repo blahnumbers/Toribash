@@ -1649,7 +1649,7 @@ function EventsInternal.ShowStaticEventInfo(viewElement, eventInfo)
 		pos = { 15, 10 },
 		size = { viewElement.size.w - 30, 80 }
 	})
-	local eventName = utf8.safe_gsub(eventInfo.name, ":", "\n")
+	local eventName = utf8.gsub(eventInfo.name, ":", "\n")
 	eventTitle:addAdaptedText(eventName, { font = FONTS.BIG, maxscale = 0.8 })
 	if (#eventTitle.dispstr == 1) then
 		eventTitle.size.h = 40
@@ -3406,7 +3406,7 @@ function Events:showBlindFightMain(viewElement)
 			size = { listingHolder.size.w, elementHeight }
 		})
 		table.insert(listElements, listElement)
-		local isUser = utf8.safe_lower(v.name) == utf8.safe_lower(TB_MENU_PLAYER_INFO.username)
+		local isUser = utf8.lower(v.name) == utf8.lower(TB_MENU_PLAYER_INFO.username)
 		local isDefeated = in_array(v.userid, EventsInternal.BlindFight.defeated)
 		local playerEntry = listElement:addChild({
 			pos = { 10, 2 },

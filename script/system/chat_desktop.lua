@@ -422,7 +422,7 @@ local function build_tab(tab, old, interactive)
 		view.letter_disc = disc
 		-- Measured on screen: a capital in this font draws a pixel left of centre in its box
 		view.letter = disc:addChild({ pos = { scale, 0 }, size = { size, size }, uiColor = table.clone(ROOM_IDLE_ICON) })
-		view.letter:addAdaptedText(false, utf8.safe_upper(utf8.safe_sub(name, 1, 1)), nil, nil, TAB_FONT, CENTERMID, 0.6, 0.6)
+		view.letter:addAdaptedText(false, utf8.upper(utf8.sub(name, 1, 1)), nil, nil, TAB_FONT, CENTERMID, 0.6, 0.6)
 	end
 
 	if named then

@@ -4456,60 +4456,40 @@ _G.string.schar = function(...)
 	return result
 end
 
----Returns a copy of this string with all lowercase letters changed to uppercase. \
----Falls back to `string.upper()` on UTF-8 decode failure.
+---Compatibility alias for `utf8.upper()`, which now handles malformed UTF-8 safely.
 ---@param s string
 ---@return string
 ---@nodiscard
 _G.utf8.safe_upper = function(s)
-	if (not pcall(function() s = utf8.upper(s) end)) then
-		s = string.upper(s)
-	end
-	return s
+	return utf8.upper(s)
 end
 
----Returns a copy of this string with all uppercase letters changed to lowercase. \
----Falls back to `string.lower()` on UTF-8 decode failure.
+---Compatibility alias for `utf8.lower()`, which now handles malformed UTF-8 safely.
 ---@param s string
 ---@return string
 ---@nodiscard
 _G.utf8.safe_lower = function(s)
-	if (not pcall(function() s = utf8.lower(s) end)) then
-		s = string.lower(s)
-	end
-	return s
+	return utf8.lower(s)
 end
 
----Returns the substring of the string that starts at `i` and continues until `j`. \
----Falls back to `string.sub()` on UTF-8 decode failure.
+---Compatibility alias for `utf8.sub()`, which now handles malformed UTF-8 safely.
 ---@param s  string
 ---@param i  integer
 ---@param j? integer
 ---@return string
 ---@nodiscard
 _G.utf8.safe_sub = function(s, i, j)
-	if (not pcall(function() s = utf8.sub(s, i, j) end)) then
-		s = string.sub(s, i, j)
-	end
-	return s
+	return utf8.sub(s, i, j)
 end
 
----Returns string length. \
----Falls back to `string.len()` on UTF-8 decode failure.
+---Compatibility alias for `utf8.len()`, which now returns a byte length on malformed UTF-8.
 ---@param s string
 ---@return integer
 _G.utf8.safe_len = function(s)
-	local res, len = pcall(utf8.len, s)
-	---utf8.len() may not throw an error but return a nil
-	---we check for both to ensure this function returns an integer
-	if (res == false or len == nil) then
-		len = string.len(s)
-	end
-	return len
+	return utf8.len(s)
 end
 
----Looks for the first match of `pattern` in the string. \
----Falls back to `string.find()` on UTF-8 decode failure.
+---Compatibility alias for `utf8.find()`, which now handles malformed UTF-8 safely.
 ---@param s string
 ---@param pattern string
 ---@param init ?integer
@@ -4517,33 +4497,19 @@ end
 ---@return integer|nil
 ---@return integer|nil
 _G.utf8.safe_find = function(s, pattern, init, plain)
-	local res, start, _end = pcall(utf8.find, s, pattern, init, plain)
-	if (res == false) then
-		return string.find(s, pattern, init, plain)
-	end
-	return start, _end
+	return utf8.find(s, pattern, init, plain)
 end
 
-local function pack_results(...)
-	return { n = select("#", ...), ... }
-end
-
----Returns the first match of `pattern` in the string. \
----Falls back to `string.match()` on UTF-8 decode failure.
+---Compatibility alias for `utf8.match()`, which now handles malformed UTF-8 safely.
 ---@param s string
 ---@param pattern string
 ---@param init ?integer
 ---@return string|integer|nil ...
-_G.utf8.safe_match = function(...)
-	local results = pack_results(pcall(utf8.match, ...))
-	if (not results[1]) then
-		return string.match(...)
-	end
-	return unpack(results, 2, results.n)
+_G.utf8.safe_match = function(s, pattern, init)
+	return utf8.match(s, pattern, init)
 end
 
----Returns a copy of the string with matches of `pattern` replaced. \
----Falls back to `string.gsub()` on UTF-8 decode failure.
+---Compatibility alias for `utf8.gsub()`, which now handles malformed UTF-8 safely.
 ---@param s string
 ---@param pattern string
 ---@param repl string|function|table
@@ -4551,22 +4517,7 @@ end
 ---@return string
 ---@return integer
 _G.utf8.safe_gsub = function(s, pattern, repl, n)
-	-- Only fall back to string.gsub() for invalid UTF-8 source/pattern;
-	-- replacement errors (including callback errors) must propagate, and a
-	-- callback must never run twice.
-	local valid_s, len_s = false, nil
-	if (type(s) == "string" or type(s) == "number") then
-		valid_s, len_s = pcall(utf8.len, s)
-	end
-	local valid_p = false
-	if (valid_s and len_s ~= nil and (type(pattern) == "string" or type(pattern) == "number")) then
-		local ok_p, len_p = pcall(utf8.len, pattern)
-		valid_p = ok_p and len_p ~= nil
-	end
-	if (valid_s and len_s ~= nil and valid_p) then
-		return utf8.gsub(s, pattern, repl, n)
-	end
-	return string.gsub(s, pattern, repl, n)
+	return utf8.gsub(s, pattern, repl, n)
 end
 
 ---Escapes all special characters in a specified string. \
@@ -4576,12 +4527,12 @@ end
 ---@return string
 _G.string.escape = function(str)
 	-- escape % symbols
-	str = utf8.safe_gsub(str, "%%", "%%%%")
+	str = utf8.gsub(str, "%%", "%%%%")
 	-- escape other single special characters
 	local chars = ".+-*?^$[]()"
 	for i = 1, #chars do
 		local char = "%" .. utf8.safe_sub(chars, i, i)
-		str = utf8.safe_gsub(str, char, "%" .. char)
+		str = utf8.gsub(str, char, "%" .. char)
 	end
 
 	-- escape paired special characters
