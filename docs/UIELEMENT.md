@@ -876,7 +876,7 @@ local safe_match = utf8.safe_match(str, pattern, init)      -- Compatibility ali
 local safe_gsub, count = utf8.safe_gsub(str, pattern, repl, n) -- Compatibility alias for utf8.gsub
 ```
 
-**Note:** As Toribash uses Lua 5.1, we rely on an external implementation of UTF-8 support which does not always handle malformed strings exactly the same way as the built-in `string` library does. Toribash patches its `utf8` library so `utf8.lower`, `utf8.upper`, `utf8.len`, `utf8.find`, `utf8.match` and `utf8.gsub` tolerate malformed UTF-8 and fall back to the equivalent `string` behavior instead of throwing errors. The `utf8.safe_*` helpers remain as compatibility aliases for existing scripts and simply forward to the corresponding `utf8` functions.
+**Note:** As Toribash uses Lua 5.1, we rely on an external implementation of UTF-8 support which does not always handle malformed strings exactly the same way as the built-in `string` library does. Toribash patches its `utf8` library to decode each malformed UTF-8 byte as one placeholder character instead of throwing: string-producing functions preserve the original bytes, `.` and negated classes match malformed bytes while letter classes do not, and character counts and indices (`utf8.len`, `utf8.sub`, `utf8.find`, `utf8.match`, `utf8.gsub`, `utf8.gmatch`) stay consistent. `utf8.reverse()`, `utf8.codepoint()` and strict `utf8.codes()` still raise on malformed UTF-8. The `utf8.safe_*` helpers remain as compatibility aliases for existing scripts and simply forward to the corresponding `utf8` functions.
 
 ### Debugging & Output
 

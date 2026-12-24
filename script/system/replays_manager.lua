@@ -295,28 +295,19 @@ function ReplayInfo.FromReplay(path)
 	end
 
 	pcall(function()
-		---The trim raises an error on broken UTF-8 and that ends the loop: when the whole text is valid no line can
-		---raise, so lines are found with a plain search and only the ones that can match are cut out
-		if (utf8.len(replayData)) then
-			local pos, len = 1, #replayData
-			while (pos <= len) do
-				local lineEnd = replayData:find("\n", pos, true)
-				local b1, b2 = replayData:byte(pos, pos + 1)
-				if ((b1 == 70 and b2 == 73) or (b1 == 66 and b2 == 79) or (b1 == 67 and b2 == 82) or (b1 == 65 and b2 == 85) or (b1 == 78 and b2 == 69)) then
-					parseLine(replayData:sub(pos, lineEnd and lineEnd - 1 or len))
-				end
-				if (not lineEnd) then
-					break
-				end
-				pos = lineEnd + 1
+		---Walk each line once; parseLine uses the tolerant utf8 functions so a
+		---broken byte sequence in a name or comment cannot abort the scan
+		local pos, len = 1, #replayData
+		while (pos <= len) do
+			local lineEnd = replayData:find("\n", pos, true)
+			local b1, b2 = replayData:byte(pos, pos + 1)
+			if ((b1 == 70 and b2 == 73) or (b1 == 66 and b2 == 79) or (b1 == 67 and b2 == 82) or (b1 == 65 and b2 == 85) or (b1 == 78 and b2 == 69)) then
+				parseLine(replayData:sub(pos, lineEnd and lineEnd - 1 or len))
 			end
-		else
-			for ln in replayData:gmatch("([^\n]*)\n?") do
-				if (not parseLine(ln) and ln:find("[\128-\255]")) then
-					---Kept for its error: the trim raised on broken UTF-8 and that ended the loop, so later lines were not read
-					utf8.gsub(ln, "%s+$", "")
-				end
+			if (not lineEnd) then
+				break
 			end
+			pos = lineEnd + 1
 		end
 	end)
 
