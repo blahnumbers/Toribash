@@ -1,4 +1,4 @@
--- In-game UI test example. Run with the --test runner:
+-- In-game UI test example. In a TB_TESTS test build, run with the --test runner:
 --   Toribash --test toriui/examples/test_panel.lua
 -- Exits with code 0 when every test passes, 1 otherwise.
 -- (Without --test, T.finish does nothing; load it with /ls to inspect it.)

@@ -57,7 +57,7 @@ back to low-level [UIElement](UIELEMENT.md) when needed. Tests can use
 - Copy-ready examples in `data/script/toriui/examples/`
 - Element `id`s, tree introspection (`UIElement.find`/`getTree`/`dumpTree`) and synthetic actions (`:click()`, `:typeText()`, injectors)
 - Generated native C++ Lua function list ([NATIVE_API.md](NATIVE_API.md))
-- Dev-only stdio automation bridge (`--agent`/`--script`/`--test`) and headless suite (`tests/lua/run.sh`)
+- Dev-only stdio automation bridge (`--agent`/`--script`/`--test`, requires a `TB_TESTS` test build) and headless suite (`tests/lua/run.sh`)
 
 **Best for:** LLM/agent-authored UI scripts, automated UI testing
 

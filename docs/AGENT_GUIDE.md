@@ -214,10 +214,12 @@ elements — check the return value instead of assuming the handler ran.
   For the in-game test runner, pass `{ exit = true }` as the second
   argument to `T.runAll(tests, { exit = true })` (or call
   `T.finish(passed, failed)` with the test counts):
-  under `--test` the game exits with code 0 when all tests pass and 1
-  when any fail or none ran. Without `--test`, `T.finish` is a no-op.
-  See `data/script/toriui/examples/test_panel.lua` and the headless
-  suite (`tests/lua/run.sh` / `make test-lua`; benchmark:
+  under `--test` in a `TB_TESTS` test build the game exits with code 0
+  when all tests pass and 1 when any fail or none ran. Without `--test`
+  or in a release build, `T.finish` is a no-op.
+  See `data/script/toriui/examples/test_panel.lua`, `tests/lua/ingame/`
+  and `tests/lua/run_ingame.py` in the repository root; the headless
+  suite runs via `tests/lua/run.sh` / `make test-lua` (benchmark:
   `tests/lua/bench_ui_perf.lua`).
   Check `uitest.lua` for exact signatures in your build.
 - Validation: unknown/mistyped option names are logged via `Files.LogError`
@@ -239,7 +241,8 @@ elements — check the return value instead of assuming the handler ran.
 Native C++ functions available to Lua 5.1 scripts are listed in
 [NATIVE_API.md](NATIVE_API.md) (generated from `src/lua_wrapper.cpp` /
 `src/lua_util.cpp`; regenerate with `python3 src/gen_lua_api.py` or
-`make lua-api-docs`). New agent/test natives include
+`make lua-api-docs`). Test-only natives are marked conditional
+(`#ifdef TB_TESTS`) and are not registered in release builds: they include
 `agent_request_quit([exit_code])`, `agent_report_result(passed, failed)`,
 `agent_test_mode()`, and `set_window_size(width, height)`.
 Frequently used ones: `set_color`, `draw_quad`, `draw_disk`,
@@ -255,8 +258,12 @@ startup code, not the native registry.
 
 ## Automation bridge (dev mode)
 
-Available when built with these changes. Off by default; never enable
-it in a shipped/production setup.
+Requires a **test build with `TB_TESTS` defined** (`GCC_PREPROCESSOR_DEFINITIONS='$(inherited) TB_TESTS=1'`
+on macOS; see `tests/lua/README.md`). Release builds compile out the
+`--agent` / `--script` / `--test` flags, the `TORIBASH_*` environment
+overrides, the Lua test natives (`agent_*`, error log, clock override,
+`set_window_size`), and the runtime/preference overrides. Never define
+`TB_TESTS` in release build files or workflows.
 
 Launch the **direct game binary** (not via Steam, which may drop
 command-line arguments) with:
@@ -268,6 +275,13 @@ command-line arguments) with:
 /path/to/toribash --test myscript.lua
 # also: --test=myscript.lua, or env TORIBASH_TEST=1 TORIBASH_SCRIPT=myscript.lua
 ```
+
+Test builds also honour `TORIBASH_PREFS_PATH` (redirects the preferences
+path), `TORIBASH_TEST_CWD=1` (keeps the working directory instead of
+switching to the app bundle on macOS), and `TORIBASH_TEST=1`; use them
+(or `tests/lua/run_ingame.py`) so test runs never touch a real player
+profile. Headless Lua tests live under `tests/lua/` (see
+`tests/lua/README.md`).
 
 With `--agent`, the game speaks JSON-lines over stdio (stdin = requests,
 stdout = one JSON response per line). Requests:
@@ -304,8 +318,8 @@ same hook dispatcher as real input. `window.resize` uses the deferred
 resolution path (`dsResolutionDeferred`; the game reloads graphics/
 display on the next frame, which can unload script hooks like any normal
 resolution change). The Lua side lives in `toriui/agent.lua`. This is a
-local, stdio-only dev/testing channel — it binds no network socket — but
-treat any build with `--agent` enabled as a developer build.
+local, stdio-only dev/testing channel — it binds no network socket — and
+only exists in `TB_TESTS` test builds.
 
 ## Compatibility
 
