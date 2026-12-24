@@ -209,7 +209,8 @@ _G.COLORS = {
 	BUBBLEGUM = 155,
 	BRIGHTPURPLE = 156,
 	AQUAMARINE2 = 157,
-	NUM_COLORS = 158
+	SMAGURIS = 158,
+	NUM_COLORS = 159
 }
 
 ---@alias ChatMessageType
@@ -791,6 +792,11 @@ function set_viewport(pos_x, pos_y, size_x, size_y) end
 ---| 151	COLORS.OVERGREEN
 ---| 152	COLORS.RHYTHM
 ---| 153	COLORS.BRIAR
+---| 154	COLORS.TANGERINE
+---| 155	COLORS.BUBBLEGUM
+---| 156	COLORS.BRIGHTPURPLE
+---| 157	COLORS.AQUAMARINE2
+---| 158	COLORS.SMAGURIS
 
 ---@alias RenderEffectId
 ---| 0	EFFECT_TYPE.NONE | None

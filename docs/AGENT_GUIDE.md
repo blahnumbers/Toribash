@@ -76,34 +76,47 @@ Conventions:
   low-level `pos`/`size` tables for you.
 - `id` — stable, unique-per-scope string id. **Always set ids** on
   elements you (or tests/tools) need to find later.
-- Widgets: `scope:panel(opts)`, `scope:label(opts)`,
-  `scope:button(opts)` (`onClick`), `scope:textInput(opts)`
-  (`value`/`text`, `onChange`, `onEnter`),
-  `scope:toggle(opts)` / `scope:checkbox(opts)` (boolean `value`,
-  `onChange`), `scope:slider(opts)` (`min`, `max`, `step`, `value`,
-  `onChange`; `:increment()`/`:decrement()`/`:setRange()`),
-  `scope:dropdown(opts)` / `scope:select(opts)` (`options` = strings or
-  `{ value, label, id, disabled }`, `value`, `placeholder`, `onChange`;
-  `:openList()`/`:closeList()`/`:isOpen()`/`:selectIndex(i, fire)`),
-  `scope:list(opts)` / `scope:scrollList(opts)` / `scope:listView(opts)`
-  (`items`, `rowHeight`, `padding`, `onSelect(value, index, elem)`,
-  `onChange(value, elem)`; vertical scrolling with mouse wheel,
-  `:scrollBy(n)`, `:setScroll(n)`, `:scrollToItem(i)`, `:getScroll()`,
-  `:getMaxScroll()`), `scope:modal(opts)` (`title`, `message`, `open`,
-  `closeOnBackdrop`, `:open()`/`:close()`/`:isOpen()`/`:cleanup()`,
-  `modal.backdrop`), `scope:confirm(opts)` (`confirmText`,
-  `cancelText`, `onConfirm`, `onCancel`, button ids `id.."__confirm"`
-  and `id.."__cancel"`), `scope:tooltip(opts)` (`text`, `target`
-  element/id, `:showTooltip()`/`:hideTooltip()`/`:setText()`;
-  auto-shows while an interactive target is hovered/focused),
-  `scope:window(opts)` (`title`, `draggable` default true, `showClose`,
-  `onMove`, `onClose`; drag to move, `:open()`/`:close()`/`:setTitle()`),
-  and `scope:create(elementOpts)` / `scope:element(opts)` for a raw
-  `UIElement`. Extra options are passed through to `UIElement.new` (see
-  UIELEMENT.md). Widgets support `:getValue()`/`:setValue(v, fire?)` and
-  `:getText()`/`:setText(text)` for inspection and automation.
-- `scope:addHook(event, fn, name?)` registers a hook that `cleanup()`
-  removes; `scope:cleanup()` kills all elements and hooks of the scope.
+- Common options on every widget: `parent`, `x`/`y` (or `pos = {x, y}`),
+  `width`/`height` (or `w`/`h`, or `size = {w, h}`), `id`, `role`,
+  `label`, `meta` (all passed through to `UIElement.new` for
+  introspection, see below), plus low-level appearance options such as
+  `bgColor`, `hoverColor`, `pressedColor`, `shapeType`, `rounded`.
+  Anything not listed for a specific widget is passed through to
+  `UIElement.new` (see UIELEMENT.md). Scope-created elements get
+  `alwaysReceiveInput = true` by default; opt out per element with
+  `alwaysReceiveInput = false` (or `receiveInputOverMenu = false`).
+- Scope options: `UI.scope(name, { globalid = ..., autoDraw = false,
+  autoCleanup = false, receiveInputOverMenu = false })` (`autoCleanup`
+  alias `cleanupOnUnload`). A scope owns a unique `globalid`
+  (`scope.globalid`), draws itself from a `draw2d` hook, and
+  `scope:cleanup()` (alias `scope:destroy()`) kills all its elements
+  and removes its hooks. `scope:addHook(event, fn, name?)` (alias
+  `scope:hook`) registers a hook that `cleanup()` removes.
+
+Widget reference (specific options and element methods; facade widgets
+also support `:getValue()`/`:setValue(v, fire?)` and
+`:getText()`/`:setText(text)` unless noted):
+
+| Widget | Specific options | Element methods |
+|---|---|---|
+| `scope:panel(opts)`, `scope:create(opts)` / `scope:element(opts)` | container / raw `UIElement`; panel opts pass through | — |
+| `scope:label(opts)` | `text` (alias `label`/`caption`), `font` (`FONTS.*`), `align`, `color` | `:setText(t)` |
+| `scope:button(opts)` | `text`, `onClick(elem, btn, x, y)` (aliases `onDown`/`onHover`/`onRightClick`) | `:setText(t)`, `:getText()` |
+| `scope:textInput(opts)` | `value`/`text`, `placeholder`, `onChange(v, elem)`, `onEnter(v, elem)` | `:getValue()`/`:setValue(v)`, `:getText()`/`:setText(t)`, `:focus()` (core) |
+| `scope:toggle(opts)` / `scope:checkbox(opts)` | `value`/`checked` (boolean), `text`, `onChange(v, elem)` | `:getValue()`/`:setValue(v, fire?)` |
+| `scope:slider(opts)` | `min`, `max`, `step`, `value`, `onChange(v, elem)` | `:getValue()`/`:setValue(v, fire?)`, `:increment()`, `:decrement()`, `:setRange(min, max)` |
+| `scope:dropdown(opts)` / `scope:select(opts)` | `options` (strings or `{value, label, id, disabled}`), `value`, `placeholder`, `onChange(v, elem)` | `:getValue()`/`:setValue(v, fire?)`, `:openList()`/`:closeList()`/`:isOpen()`/`:selectIndex(i, fire?)` |
+| `scope:list(opts)` / `scope:scrollList(opts)` / `scope:listView(opts)` | `items`, `rowHeight`, `padding`, `onSelect(value, index, elem)`, `onChange(value, elem)`; vertical wheel scrolling | `:getValue()`/`:setValue(...)`, `:scrollBy(n)`, `:setScroll(n)`, `:scrollToItem(i)`, `:getScroll()`, `:getMaxScroll()`, `:selectIndex(i, fire?)` |
+| `scope:modal(opts)` | `title`, `message`, `open`, `closeOnBackdrop`, `onClose` | `:open()`/`:close()`/`:isOpen()`/`:cleanup()`; backdrop at `modal.backdrop` |
+| `scope:confirm(opts)` | `title`, `message`, `confirmText`, `cancelText`, `onConfirm`, `onCancel`; button ids `id.."__confirm"` / `id.."__cancel"` (or `confirmId`/`cancelId`) | like `modal` |
+| `scope:tooltip(opts)` | `text`, `target` (element or id) | `:showTooltip()`/`:hideTooltip()`/`:setText()`; auto-shows while an interactive target is hovered/focused |
+| `scope:window(opts)` | `title`, `draggable` (default true), `headerHeight`, `showClose`, `closeText`, `onMove(x, y, win)`, `onClose(win)` | drag by the title bar; `:open()` shows, `:close()` hides + fires `onClose`, `:isOpen()`, `:setTitle(t)`, `:cleanup()` kills just this window |
+
+Lifecycle distinction that matters: `win:close()` / `modal:close()`
+only *hide* (and fire `onClose`); they do not destroy anything.
+`scope:cleanup()` destroys every element and hook of the scope, and
+script unload does it automatically (unless `autoCleanup = false`).
+
 - Layout helpers: `scope:center(elem)`,
   `scope:layoutColumn(elems, opts)`, `scope:layoutRow(elems, opts)`,
   `scope:layoutStack(elems, opts)` (overlap), `scope:layoutWrap(elems,
@@ -115,7 +128,8 @@ Conventions:
   and `scope:safeArea()` (returns `{x, y, w, h}`). The same helpers
   exist as `UI.*` functions (`UI.anchorElement`, etc.) for low-level use.
 - Copy-ready examples live in `data/script/toriui/examples/`:
-  `basic_panel.lua`, `window_list.lua`, and `confirm_dialog.lua`.
+  `basic_panel.lua`, `window_list.lua`, `confirm_dialog.lua`, and
+  `color_palette.lua` (a `/palette` chat-command panel, see below).
 - Input over the new menu: the engine normally lets only main-menu
   elements (`globalid == TB_MENU_MAIN_GLOBALID`) receive pointer input
   while `TB_MENU_MAIN_ISOPEN == 1`. Scope-created elements set
@@ -176,16 +190,217 @@ them by id instead of holding fragile references:
 - `UIElement.getTree(globalid?, opts)` / `UIElement.dumpTree(globalid?, opts)`
   — inspect the whole element tree (ids, bounds, state). Start here when
   debugging "my button doesn't work".
-- Per element: `:getBounds()`, `:getState()`, `:getText()`/`:setText(t)`,
-  `:getValue()`/`:setValue(v)`, `:getChildren()`.
+- Per element — these are **static functions on `UIElement`**; pass the
+  element *or its id string* as the first argument:
+  - `UIElement.getBounds(target)` → `{x, y, w, h, left, top, right, bottom, cx, cy}` or `nil`
+  - `UIElement.getState(target, opts?)` → plain snapshot table (`id`, `role`, `label`, `text`, `value`,
+    `displayed`, `bounds`, `parent*`, `childCount`, `callbacks`, …; `opts` may set `includeMeta`/`includeBounds`/`includeCallbacks`) or `nil`
+  - `UIElement.getText(target)` / `UIElement.setText(target, text)` → text, or element/`false`
+  - `UIElement.getValue(target)` / `UIElement.setValue(target, value)` → value, or element/`false`
+  - `UIElement.getChildren(target)` → child array or `nil`
+
+  Example: `UIElement.getBounds("close_btn")`,
+  `UIElement.setText("title_label", "Hello")`. Because elements use
+  `UIElement` as their metatable, `elem:getBounds()` etc. also work on a
+  live element instance — but only the static form can take an id
+  string. Facade widgets additionally attach their own per-element
+  `:getText()`/`:setText()`/`:getValue()`/`:setValue()` (see the widget
+  table above); prefer the static forms when you only have an id.
 - Synthetic actions (for tests/automation):
   `:click()`, `:rightClick()`, `:hover()`, `:focus()`, `:typeText(s)`.
+  Like the introspection helpers these are `UIElement` functions taking
+  an element or id (`UIElement.click("close_btn")` works too).
 - Low-level injectors when you must simulate raw input:
   `UIElement.injectMouseMove/injectMouseDown/injectMouseUp/injectClick`,
   `UIElement.injectKeyDown/injectKeyUp/injectText`.
 
 Synthetic clicks return `false` for hidden, destroyed or inactive
 elements — check the return value instead of assuming the handler ran.
+
+## Chat commands (`/command` hook)
+
+A slash command typed in chat that the engine does **not** handle is
+offered to Lua scripts before it is sent on or reported as unknown.
+The flow (in-game console input, `handle_console_input` in
+`src/tb_console.cpp`):
+
+1. The line starts with `/` and has at least one more character.
+2. The engine first tries `parse_api_cmd(text after "/")` (`src/api_wrapper.cpp`).
+   If it handles the command it returns `0` and processing stops —
+   Lua never sees it. Built-in commands (`/help`, `/ls`, `/opt`, …)
+   are case-insensitive and can shadow a name you wanted for yourself,
+   so pick an unused command name. (Multiplayer-only built-ins return
+   `2` when offline; they still reach step 3 before the
+   "only available during multiplayer" message.)
+3. Otherwise your Lua `"command"` hooks run
+   (`TBLuaWrapper::command_callback` in `src/lua_wrapper.cpp`). The
+   callback receives **one string argument**: everything after the
+   leading `/`, exactly as typed, including arguments —
+   e.g. `/preview mary` passes `"preview mary"`. Parse the first token
+   yourself; the engine case-folds built-in names but Lua receives the
+   name as typed, so compare case-insensitively.
+4. Return semantics: hook dispatch stops at the first non-zero return
+   value. If the result is non-zero, the command is **consumed**: it is
+   not sent to the server and no "Unknown command" message appears.
+   Return `0`/`nil` to leave it unhandled (in multiplayer it is then
+   sent to the server with the name case-matched; offline you get
+   "Unknown command. Use /help for help."). A Lua error in the callback
+   also leaves the command unhandled.
+5. Exception: in the matchmake chat tab, slash lines go straight to the
+   matchmake server and never reach Lua.
+
+Register with a unique set name (one function per `(event, set_name)`),
+and clean up on unload — directly with `remove_hook`, or through a
+facade scope whose hooks `scope:cleanup()` removes:
+
+```lua
+local SET_NAME = "my_preview"
+local panel = nil -- built lazily on first use, toggled afterwards
+
+local function onCommand(command)
+    local name = tostring(command or ""):match("^(%S+)")
+    if (name == nil or name:lower() ~= "preview") then
+        return 0 -- not ours: fall through to server / "Unknown command"
+    end
+    if (panel == nil or panel.destroyed) then
+        panel = buildPanel() -- your scope window (scope:panel has no :isOpen())
+    end
+    if (panel:isOpen()) then panel:close() else panel:open() end
+    return 1 -- consume
+end
+
+add_hook("command", SET_NAME, onCommand)
+add_hook("unload", SET_NAME, function()
+    remove_hook("command", SET_NAME)
+    if (panel and not panel.destroyed) then panel:kill() end
+    panel = nil
+end)
+```
+
+With the facade, `ui:addHook("command", onCommand, SET_NAME)` registers
+the same hook and script unload / `ui:cleanup()` removes it for you.
+`data/script/toriui/examples/color_palette.lua` is a complete worked
+example (its `/palette` command toggles a window).
+
+## Player colors & color catalog
+
+The catalog is the global `COLORS` table, generated by the engine from
+its color enum (`export_color_names`): one field per color name,
+uppercased (`COLORS.RED`, `COLORS.DARK_RED`, …), plus
+`COLORS.NUM_COLORS`. **Valid color ids are the integers
+`0 .. COLORS.NUM_COLORS - 1`** — never hardcode the count (it grows
+when colors are added; the EmmyLua stub in `system/system_defines.lua`
+can lag behind, so trust the runtime table). Lookup helpers (both
+raise a Lua error for an out-of-range id — validate first or `pcall`
+them, as `system/tooltip_manager.lua` does):
+
+- `get_color_info(id)` → `{ name, game_name, r, g, b }`: `name` is the
+  internal name (`"dark_red"`), `game_name` is the store-facing name
+  (or `name` when the color has none), `r`/`g`/`b` are floats that can
+  exceed `1.0` for glow colors — clamp before using them as UI colors.
+- `get_color_rgba(id)` → `{ r, g, b, 1 }` array (same values, alpha 1).
+
+Id `0` (`COLORS.NONE`, name `"none"`) means *no color / the default
+look*: its stored rgb is white, but many systems treat `0` specially
+(e.g. color lookups fall back to an alternate color when the id is `0`
+— see `get_color_default`; chat color options where `0` keeps the
+chat's own colors; and tooltips that label it "Default"). Setting a
+slot to `0` normally restores that slot's default appearance; don't
+render a swatch for it as if it were white.
+
+Not every catalog id is a wearable tori color:
+
+- Ids `77..94` (`COLORS.TEXT` … `COLORS.MSG_URLSEL`) are the legacy
+  UI/text/chat color block (see the comments in `src/struct_color_t.h`:
+  no longer used for the GUI, repurposed as item colors). Wearable-color
+  pickers generally don't offer them; a palette should skip this range.
+- Ids `21..25` (`RELAX`, `RELAX_SEL`, `HOLD`, `HOLD_SEL`, `FRACTURE`)
+  are also used as joint-indicator colors: `RELAX`/`HOLD` are the
+  fallback colors drawn for a joint colored `0`, and `FRACTURE` colors
+  the fracture indicator.
+
+The engine's setters accept any id in range, so "no error" does not
+mean "sensible for this slot". For a wearable palette offer
+`1 .. NUM_COLORS-1` excluding `77..94` (the example does exactly this).
+
+Reading what a player currently wears — `get_player_colors(player)`
+returns a **0-based** table (note `#t` is useless on it — iterate with
+`pairs` or explicit `0..n` loops and nil-check):
+
+```
+{
+    blood=, ghost=, impact=, grip=, text=, timer=, emote=, bruise=,  -- color ids
+    trails = { [0]=, [1]=, [2]=, [3]= },       -- left hand, right hand, left foot, right foot
+    bodies = { [0]={ color=, primary=, secondary=, item?, grab_item? }, ... }, -- [0] = HEAD
+    joints = { [0]={ force=, relax=, item? }, ... },  -- [0] = NECK; item is a 3D-item color id
+    hairs  = { <colorid>, ... },               -- 1-based, only enabled hairs
+}
+-- bodies[i].primary/secondary are that bodypart's gradient colors.
+```
+
+`get_joint_colors(player, joint)` returns **two values, force first**:
+`local force, relax = get_joint_colors(player, joint)`. Extra joints
+(index ≥ 20 in a mod) map to the classic joint they hang from, in both
+the getter and the setters. Use `get_joint_colors` as a fallback when
+`get_player_colors` is unavailable (check `type(...) == "function"` or
+`pcall` it).
+
+Setting colors on player `p` (all validate player and color ranges and
+raise on bad input, so only call them for a player that exists):
+
+- All classic joints: `set_joint_force_color(p, id)`,
+  `set_joint_relax_color(p, id)`.
+- One joint: `set_selected_joint_force_color(p, joint, id)` /
+  `set_selected_joint_relax_color(p, joint, id)`, or
+  `set_joint_color(p, relax, force [, joint])` — note **relax before
+  force**, the opposite of `get_joint_colors`' return order.
+- Gradients: `set_gradient_primary_color(p, id)` /
+  `set_gradient_secondary_color(p, id)` set that gradient half for every
+  bodypart **except** HEAD(0), BREAST(1), CHEST(2), R_PECS(5) and
+  L_PECS(8), and reload the skin. `set_gradient_color(p, primary, secondary)`
+  sets both in one pass, but beware its zero-pair caveat: it early-returns
+  when bodypart 0 (HEAD) already holds the requested pair — HEAD is
+  never updated by any of these setters and defaults to `(0, 0)`, so
+  `set_gradient_color(p, 0, 0)` does **not** clear the other bodyparts.
+  Use the two single setters to restore/clear gradients reliably.
+
+Safe snapshot/restore (uniform colors; for per-joint snapshots keep the
+whole `joints` table and loop it with the selected-joint setters):
+
+```lua
+local function snapshotColors(player)
+    if (type(get_player_colors) == "function") then
+        local ok, colors = pcall(get_player_colors, player)
+        if (ok and type(colors) == "table") then
+            local joints, bodies = colors.joints or {}, colors.bodies or {}
+            -- bodies[3] (STOMACH) is updated by the gradient setters;
+            -- bodies[0] (HEAD) is skipped by them, so it is not representative.
+            local grad = bodies[3] or {}
+            return {
+                force = joints[0] and joints[0].force or 0,
+                relax = joints[0] and joints[0].relax or 0,
+                gradPrimary = grad.primary or 0,
+                gradSecondary = grad.secondary or 0,
+            }
+        end
+    end
+    local ok, force, relax = pcall(get_joint_colors, player, 0) -- force, relax!
+    if (not ok) then return nil end
+    return { force = force or 0, relax = relax or 0 } -- gradients unknown
+end
+
+local function restoreColors(player, snap)
+    if (snap == nil) then return end
+    set_joint_color(player, snap.relax, snap.force) -- relax first!
+    if (snap.gradPrimary ~= nil) then
+        set_gradient_primary_color(player, snap.gradPrimary)
+        set_gradient_secondary_color(player, snap.gradSecondary or 0)
+    end
+end
+```
+
+See `data/script/toriui/examples/color_palette.lua` for a complete
+command-opened palette using these calls.
 
 ## Testing, errors & validation
 
@@ -210,6 +425,16 @@ elements — check the return value instead of assuming the handler ran.
   `Files.LogError(msg)` writes to the log (`stderr.txt`) without
   spamming chat. Note `print()` is an `echo()` wrapper, not stdout —
   avoid chat spam in shipped scripts.
+- **`Files` is not a builtin global:** it only exists after some script
+  runs `require("system.iofiles")` (which sets the global `Files`).
+  `UIElement`'s option-warning logger handles this itself (it requires
+  the module lazily), but your own code must either require it first —
+  `local Files = require("system.iofiles")` or just
+  `require("system.iofiles")` for the global — or skip it entirely.
+  `Files.LogError` is only a timestamped wrapper around the native
+  `perror(msg)` (registered by the engine, no require needed), which
+  writes to the same error log; use `perror(msg)` when you don't want
+  the dependency.
 
 ## Native API
 
@@ -222,9 +447,16 @@ Frequently used ones: `set_color`, `draw_quad`, `draw_disk`,
 `draw_text_angle_scale`, `get_string_length`, `generate_font`,
 `load_texture`/`unload_texture`, `get_window_size` /
 `get_window_safe_size`, `get_option`/`set_option`, `get_world_state`,
-`get_game_rules`, `run_frames`, `screenshot` (creates `screenshots/`
-automatically; file content follows build/filetype, e.g. BMP when PNG
-screenshots are not compiled in), `get_clock_real`.
+`get_game_rules`, `run_frames`, `screenshot` (default
+`screenshot("name")` creates `screenshots/name.png` as PNG — appending
+`.png` when needed; optional `filetype = 1` writes PPM to the exact
+filename), `get_clock_real`,
+`get_color_info`/`get_color_rgba`, `get_player_colors`,
+`get_joint_colors`, `set_joint_color`/`set_joint_force_color`/
+`set_joint_relax_color`, `set_gradient_color`/
+`set_gradient_primary_color`/`set_gradient_secondary_color` (see
+"Player colors & color catalog" above), and `perror` (error-log line,
+no require needed).
 `system/system_defines.lua` documents globals like `FONTS`, `ARG`,
 `WIN_W`/`WIN_H` and hook names. Note `add_hook` is provided by Lua
 startup code, not the native registry.

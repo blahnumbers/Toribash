@@ -54,8 +54,9 @@ helpers live in the repository under `tests/lua/` (see
 #### [Agent Guide](AGENT_GUIDE.md) & [Native API](NATIVE_API.md) - Scripting for Agents/LLMs
 
 - `toriui/ui.lua` facade (`UI.scope`, widgets including slider/dropdown/list/modal/confirm/tooltip/window, layout/anchors, auto cleanup)
-- Copy-ready examples in `data/script/toriui/examples/`
-- Element `id`s, tree introspection (`UIElement.find`/`getTree`/`dumpTree`) and synthetic actions (`:click()`, `:typeText()`, injectors)
+- Copy-ready examples in `data/script/toriui/examples/` (`basic_panel.lua`, `window_list.lua`, `confirm_dialog.lua`, `color_palette.lua`)
+- Chat commands via the `"command"` hook (unused slash commands reach Lua; return non-zero to consume) and player colors (`COLORS` catalog, `get_player_colors`, force/relax/gradient setters)
+- Element `id`s, tree introspection (`UIElement.find`/`getTree`/`dumpTree`, static `UIElement.getBounds(target)`-style helpers taking an element or id) and synthetic actions (`:click()`, `:typeText()`, injectors)
 - Generated native C++ Lua function list ([NATIVE_API.md](NATIVE_API.md))
 - Tests, in-game test runner and test-only automation helpers live in the repository under `tests/lua/` (see `tests/lua/README.md`)
 
