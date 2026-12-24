@@ -457,7 +457,11 @@ Frequently used ones: `set_color`, `draw_quad`, `draw_disk`,
 `screenshot("name")` creates `screenshots/name.png` as PNG, appending
 `.png` when needed; iOS and Android do not define it and fall back to a
 BMP at the exact `screenshots/name` filename; optional `filetype = 1`
-writes PPM to the exact filename), `get_clock_real`,
+writes PPM to the exact filename. The name must stay inside
+`screenshots/`: `..`, absolute paths (leading `/` or `\`), drive/colon
+names such as `C:...` or `name:stream`, and `tb_login.dat` are refused
+with a non-zero return and write nothing; normal names, dotted names such
+as `v1.2`, and paths into an existing subfolder work), `get_clock_real`,
 `get_color_info`/`get_color_rgba`, `get_player_colors`,
 `get_joint_colors`, `set_joint_color`/`set_joint_force_color`/
 `set_joint_relax_color`, `set_gradient_color`/
