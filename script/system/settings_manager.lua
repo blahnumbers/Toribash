@@ -398,6 +398,38 @@ function Settings:getSettingsData(id)
 				dropdown = Settings:getFpsCapDropdown()
 			},
 			{
+				name = TB_MENU_LOCALIZED.SETTINGSGRAPHICSAPI,
+				hint = TB_MENU_LOCALIZED.HINTREQUIRESRESTART,
+				type = DROPDOWN,
+				selectedAction = function()
+						return (Settings.Stored.rhibackend and Settings.Stored.rhibackend.value or get_option("rhibackend")) + 1
+					end,
+				hidden = PLATFORM ~= "ANDROID" or get_option("renderer") ~= 1,
+				dropdown = {
+					{
+						text = TB_MENU_LOCALIZED.SETTINGSGRAPHICSAPIAUTO,
+						action = function()
+								Settings.Stored.rhibackend = { value = 0 }
+								Settings:settingsApplyActivate()
+							end
+					},
+					{
+						text = TB_MENU_LOCALIZED.SETTINGSGRAPHICSAPIVULKAN,
+						action = function()
+								Settings.Stored.rhibackend = { value = 1 }
+								Settings:settingsApplyActivate()
+							end
+					},
+					{
+						text = TB_MENU_LOCALIZED.SETTINGSGRAPHICSAPIGLES,
+						action = function()
+								Settings.Stored.rhibackend = { value = 2 }
+								Settings:settingsApplyActivate()
+							end
+					}
+				}
+			},
+			{
 				name = TB_MENU_LOCALIZED.SETTINGSBLOOD,
 				type = DROPDOWN,
 				selectedAction = function() return Settings.Stored.blood and Settings.Stored.blood.value + 1 or get_option("blood") + 1 end,
@@ -2388,7 +2420,7 @@ function Settings:showSettings(id, keepStoredSettings)
 					if (v.reload) then
 						reload = true
 					end
-					if (i == 'dpiawareness') then
+					if (i == 'dpiawareness' or i == 'rhibackend') then
 						TBMenu:showStatusMessage(TB_MENU_LOCALIZED.SETTINGSAPPLIEDAFTERRESTART)
 					end
 				end

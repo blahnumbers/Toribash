@@ -3190,6 +3190,7 @@ function save_custom_config() end
 ---| "tutorialslast"
 ---| "tutorialsnext"
 ---| "aidifficulty" #Toribash builds with AI fight mode only
+---| "rhibackend" #What the new renderer draws with on Android from the next start on: 0 automatic, 1 Vulkan, 2 OpenGL ES
 
 ---Retrieves a value of the specified Toribash option
 ---@param value GameOption
