@@ -4926,6 +4926,33 @@ end
 ---@param item StoreItem
 ---@param mode StorePurchaseMode
 function Store:buyItem(item, mode)
+	-- One purchase at a time: ignore further clicks while one is pending
+	-- (its box open or its answer still coming). Two pending purchases
+	-- would share the result hook and the second could never be released.
+	if (Store._purchasePending) then return end
+
+	local isTc = mode == MODE_TC
+	local price = isTc and item.now_tc_price or item.now_usd_price
+	local balance = isTc and TB_MENU_PLAYER_INFO.data.tc or TB_MENU_PLAYER_INFO.data.st
+	local message = TB_MENU_LOCALIZED.STOREPURCHASECONFIRM .. " " .. item.itemname .. " " .. TB_MENU_LOCALIZED.STOREPURCHASEFOR .. " " .. numberFormat(price) .. " " .. (isTc and TB_MENU_LOCALIZED.WORDTORICREDITS or TB_MENU_LOCALIZED.WORDSHIAITOKENS) .. "?\n" .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT1 .. " " .. numberFormat(balance - price) .. " " .. (isTc and "TC" or "ST") .. " " .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT2
+
+	-- buy_tc/buy_st open the engine box and post nothing yet. Only touch
+	-- the request queue after the player pressed OK and the purchase was
+	-- actually sent, so no unrelated network answer can be mistaken for
+	-- this purchase's answer while the box is open (and the queue does
+	-- not stand still while the player is thinking).
+	local shown
+	if (isTc) then
+		shown = buy_tc(item.itemid .. ":" .. price, message)
+	else
+		shown = buy_st(item.itemid .. ":" .. price, message)
+	end
+	if (not shown) then
+		TBMenu:showStatusMessage(TB_MENU_LOCALIZED.STOREPURCHASESERVERERROR)
+		return
+	end
+
+	Store._purchasePending = true
 	local overlay = nil
 	local function killOverlay()
 		if (overlay ~= nil and not overlay.destroyed) then
@@ -4933,59 +4960,46 @@ function Store:buyItem(item, mode)
 			overlay = nil
 		end
 	end
-	local function showPurchasingOverlay()
-		killOverlay()
-		overlay = TBMenu:spawnWindowOverlay()
-		local purchasing = overlay:addChild({
-			pos = { overlay.size.w / 7 * 2, overlay.size.h / 2 - 75 },
-			size = { overlay.size.w / 7 * 3, 150 },
-			bgColor = TB_MENU_DEFAULT_BG_COLOR,
-			shapeType = ROUNDED,
-			rounded = 4
-		})
-		purchasing:addAdaptedText(false, TB_MENU_LOCALIZED.STOREPURCHASINGITEM)
-	end
-
-	-- The engine confirmation box (action 400) reports the player's choice
-	-- itself: OK spawns the purchasing overlay now that the purchase is
-	-- actually posting, Cancel releases the request silently.
+	-- OK-while-busy fires network_error (with the engine's busy text)
+	-- before the box closes; remember purchase errors so the result hook
+	-- can report them instead of treating them as a plain cancel.
+	local purchaseError = nil
+	add_hook("network_error", "torishop_purchase_confirm", function(data)
+			if (type(data) == "string" and data:sub(1, 9) == "Purchase ") then
+				purchaseError = data
+			end
+		end)
 	add_hook("confirm_box_result", "torishop_purchase_confirm", function(actionIndex, accepted)
 			if (actionIndex ~= 400) then return end
 			remove_hook("confirm_box_result", "torishop_purchase_confirm")
+			remove_hook("network_error", "torishop_purchase_confirm")
 			if (accepted) then
-				showPurchasingOverlay()
+				overlay = TBMenu:spawnWindowOverlay()
+				local purchasing = overlay:addChild({
+					pos = { overlay.size.w / 7 * 2, overlay.size.h / 2 - 75 },
+					size = { overlay.size.w / 7 * 3, 150 },
+					bgColor = TB_MENU_DEFAULT_BG_COLOR,
+					shapeType = ROUNDED,
+					rounded = 4
+				})
+				purchasing:addAdaptedText(false, TB_MENU_LOCALIZED.STOREPURCHASINGITEM)
+				-- Only now listen for this purchase's own answer.
+				Request:new("torishop_purchase", function()
+						Store._purchasePending = false
+						killOverlay()
+						Store:showPostPurchaseScreen(item)
+					end, function()
+						Store._purchasePending = false
+						killOverlay()
+						TBMenu:showStatusMessage(TB_MENU_LOCALIZED.STOREPURCHASESERVERERROR)
+					end)
 			else
+				Store._purchasePending = false
 				killOverlay()
-				Request:cancelCurrentRequest()
+				if (purchaseError ~= nil) then
+					TBMenu:showStatusMessage(purchaseError)
+				end
 			end
-		end)
-
-	local isTc = mode == MODE_TC
-	local price = isTc and item.now_tc_price or item.now_usd_price
-	local balance = isTc and TB_MENU_PLAYER_INFO.data.tc or TB_MENU_PLAYER_INFO.data.st
-	local message = TB_MENU_LOCALIZED.STOREPURCHASECONFIRM .. " " .. item.itemname .. " " .. TB_MENU_LOCALIZED.STOREPURCHASEFOR .. " " .. numberFormat(price) .. " " .. (isTc and TB_MENU_LOCALIZED.WORDTORICREDITS or TB_MENU_LOCALIZED.WORDSHIAITOKENS) .. "?\n" .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT1 .. " " .. numberFormat(balance - price) .. " " .. (isTc and "TC" or "ST") .. " " .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT2
-
-	Request:queue(function()
-			local shown
-			if (isTc) then
-				shown = buy_tc(item.itemid .. ":" .. price, message)
-			else
-				shown = buy_st(item.itemid .. ":" .. price, message)
-			end
-			if (not shown) then
-				-- Confirmation box refused (another dialog is open):
-				-- finalize through the error path instead of stalling.
-				remove_hook("confirm_box_result", "torishop_purchase_confirm")
-				call_hook("network_error", TB_MENU_LOCALIZED.STOREPURCHASESERVERERROR)
-			end
-		end, "torishop_purchase", function()
-			remove_hook("confirm_box_result", "torishop_purchase_confirm")
-			killOverlay()
-			Store:showPostPurchaseScreen(item)
-		end, function()
-			remove_hook("confirm_box_result", "torishop_purchase_confirm")
-			killOverlay()
-			TBMenu:showStatusMessage(TB_MENU_LOCALIZED.STOREPURCHASESERVERERROR)
 		end)
 end
 
