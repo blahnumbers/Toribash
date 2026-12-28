@@ -2393,8 +2393,15 @@ function Store:spawnConfirmationWaiter(actionIndex, confirmAction, cancelAction)
 				cancelAction()
 			end
 		end)
+	-- spawnWindowOverlay installs its own killAction (resets
+	-- UIScrollbarIgnore/TB_MENU_POPUPS_DISABLED, restores the user bar):
+	-- keep it and call it from ours instead of replacing it.
+	local originalKillAction = overlay.killAction
 	overlay.killAction = function()
 		remove_hook("confirm_box_result", hookName)
+		if (type(originalKillAction) == "function") then
+			originalKillAction()
+		end
 	end
 	return reject
 end
