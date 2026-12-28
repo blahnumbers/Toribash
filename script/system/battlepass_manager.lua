@@ -876,17 +876,19 @@ function BattlePass:spawnPurchaseLevelWindow()
 			Request:queue(function()
 				claimWindowBackground:kill(true)
 				claimWindowBackground:hide()
-				claimWindowBackground.parent:addMouseMoveHandler(function(x)
-						if (x < WIN_W / 2) then
-							Request:finalize("battlepass_purchaselevel")
-							claimWindowBackground.parent:kill()
-						else
-							claimWindowBackground.parent:addMouseMoveHandler(function() end)
-							claimWindowBackground:show()
-							TBMenu:displayLoadingMarkSmall(claimWindowBackground, TB_MENU_LOCALIZED.NETWORKLOADING)
-						end
-					end)
-				show_dialog_box(BATTLEPASS_PURCHASE_LEVEL, "Are you sure you want to upgrade your Battle Pass to level " .. targetLevel .. "?\n\n^35" .. TB_MENU_LOCALIZED.MARKETYOUWILLBECHARGED .. " " .. BattlePass.UserData.upgrade_price .. " " .. TB_MENU_LOCALIZED.WORDSHIAITOKENS, BattlePass.UserData.upgrade_price .. "", true)
+				if (show_dialog_box(BATTLEPASS_PURCHASE_LEVEL, "Are you sure you want to upgrade your Battle Pass to level " .. targetLevel .. "?\n\n^35" .. TB_MENU_LOCALIZED.MARKETYOUWILLBECHARGED .. " " .. BattlePass.UserData.upgrade_price .. " " .. TB_MENU_LOCALIZED.WORDSHIAITOKENS, BattlePass.UserData.upgrade_price .. "", true)) then
+					add_hook("confirm_box_result", "battlepass_purchaselevel_confirm", function(actionIndex, accepted)
+							if (actionIndex ~= BATTLEPASS_PURCHASE_LEVEL) then return end
+							remove_hook("confirm_box_result", "battlepass_purchaselevel_confirm")
+							if (accepted) then
+								claimWindowBackground:show()
+								TBMenu:displayLoadingMarkSmall(claimWindowBackground, TB_MENU_LOCALIZED.NETWORKLOADING)
+							else
+								Request:finalize("battlepass_purchaselevel")
+								claimWindowBackground.parent:kill()
+							end
+						end)
+				end
 			end, "battlepass_purchaselevel", function()
 					local response = get_network_response()
 					if (response:find("^GATEWAY 0; 0")) then

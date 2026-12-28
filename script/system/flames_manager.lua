@@ -966,18 +966,20 @@ function Flames:showMain()
 					})
 					TBMenu:displayLoadingMarkSmall(loadingMark, TB_MENU_LOCALIZED.REQUESTFINISHINGACTIVE)
 					Request:queue(function()
-							show_dialog_box(Flames.DialogId, TB_MENU_LOCALIZED.FLAMESFORGINGCONFIRM1 .. " '" .. name .. "' " .. TB_MENU_LOCALIZED.FLAMESFORGINGCONFIRM2 .. " " .. flameCostEstimate.tc .. " " .. TB_MENU_LOCALIZED.WORDTORICREDITS .. ".\n" .. TB_MENU_LOCALIZED.CONFIRMAREYOUSURE, name .. ";" .. flameCostEstimate.tc .. ";" .. flameSettingsString, true)
+							local dialogShown = show_dialog_box(Flames.DialogId, TB_MENU_LOCALIZED.FLAMESFORGINGCONFIRM1 .. " '" .. name .. "' " .. TB_MENU_LOCALIZED.FLAMESFORGINGCONFIRM2 .. " " .. flameCostEstimate.tc .. " " .. TB_MENU_LOCALIZED.WORDTORICREDITS .. ".\n" .. TB_MENU_LOCALIZED.CONFIRMAREYOUSURE, name .. ";" .. flameCostEstimate.tc .. ";" .. flameSettingsString, true)
 							loadingMark:kill(true)
 							TBMenu:displayLoadingMarkSmall(loadingMark, TB_MENU_LOCALIZED.NETWORKLOADING)
 
-							overlay:addMouseHandlers(nil, nil, function(x)
-									if (x < WIN_W / 2) then
-										overlay:kill()
-										Request:cancelCurrentRequest()
-									else
-										overlay:addMouseHandlers(nil, nil, function() end)
-									end
-								end)
+							if (dialogShown) then
+								add_hook("confirm_box_result", "flameforge_confirm", function(actionIndex, accepted)
+										if (actionIndex ~= Flames.DialogId) then return end
+										remove_hook("confirm_box_result", "flameforge_confirm")
+										if (not accepted) then
+											overlay:kill()
+											Request:cancelCurrentRequest()
+										end
+									end)
+							end
 							end, "flameforge", function()
 								overlay:kill()
 								local response = get_network_response()
