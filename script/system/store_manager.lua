@@ -4926,27 +4926,65 @@ end
 ---@param item StoreItem
 ---@param mode StorePurchaseMode
 function Store:buyItem(item, mode)
-	local overlay = TBMenu:spawnWindowOverlay()
-	local purchasing = overlay:addChild({
-		pos = { overlay.size.w / 7 * 2, overlay.size.h / 2 - 75 },
-		size = { overlay.size.w / 7 * 3, 150 },
-		bgColor = TB_MENU_DEFAULT_BG_COLOR,
-		shapeType = ROUNDED,
-		rounded = 4
-	})
-	purchasing:addAdaptedText(false, TB_MENU_LOCALIZED.STOREPURCHASINGITEM)
+	local overlay = nil
+	local function killOverlay()
+		if (overlay ~= nil and not overlay.destroyed) then
+			overlay:kill()
+			overlay = nil
+		end
+	end
+	local function showPurchasingOverlay()
+		killOverlay()
+		overlay = TBMenu:spawnWindowOverlay()
+		local purchasing = overlay:addChild({
+			pos = { overlay.size.w / 7 * 2, overlay.size.h / 2 - 75 },
+			size = { overlay.size.w / 7 * 3, 150 },
+			bgColor = TB_MENU_DEFAULT_BG_COLOR,
+			shapeType = ROUNDED,
+			rounded = 4
+		})
+		purchasing:addAdaptedText(false, TB_MENU_LOCALIZED.STOREPURCHASINGITEM)
+	end
+
+	-- The engine confirmation box (action 400) reports the player's choice
+	-- itself: OK spawns the purchasing overlay now that the purchase is
+	-- actually posting, Cancel releases the request silently.
+	add_hook("confirm_box_result", "torishop_purchase_confirm", function(actionIndex, accepted)
+			if (actionIndex ~= 400) then return end
+			remove_hook("confirm_box_result", "torishop_purchase_confirm")
+			if (accepted) then
+				showPurchasingOverlay()
+			else
+				killOverlay()
+				Request:cancelCurrentRequest()
+			end
+		end)
+
+	local isTc = mode == MODE_TC
+	local price = isTc and item.now_tc_price or item.now_usd_price
+	local balance = isTc and TB_MENU_PLAYER_INFO.data.tc or TB_MENU_PLAYER_INFO.data.st
+	local message = TB_MENU_LOCALIZED.STOREPURCHASECONFIRM .. " " .. item.itemname .. " " .. TB_MENU_LOCALIZED.STOREPURCHASEFOR .. " " .. numberFormat(price) .. " " .. (isTc and TB_MENU_LOCALIZED.WORDTORICREDITS or TB_MENU_LOCALIZED.WORDSHIAITOKENS) .. "?\n" .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT1 .. " " .. numberFormat(balance - price) .. " " .. (isTc and "TC" or "ST") .. " " .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT2
 
 	Request:queue(function()
-			if (mode == MODE_TC) then
-				buy_tc(item.itemid .. ":" .. item.now_tc_price)
+			local shown
+			if (isTc) then
+				shown = buy_tc(item.itemid .. ":" .. price, message)
 			else
-				buy_st(item.itemid .. ":" .. item.now_usd_price)
+				shown = buy_st(item.itemid .. ":" .. price, message)
+			end
+			if (not shown) then
+				-- Confirmation box refused (another dialog is open):
+				-- finalize through the error path instead of stalling.
+				remove_hook("confirm_box_result", "torishop_purchase_confirm")
+				call_hook("network_error", TB_MENU_LOCALIZED.STOREPURCHASESERVERERROR)
 			end
 		end, "torishop_purchase", function()
-			overlay:kill()
+			remove_hook("confirm_box_result", "torishop_purchase_confirm")
+			killOverlay()
 			Store:showPostPurchaseScreen(item)
 		end, function()
-			overlay:kill()
+			remove_hook("confirm_box_result", "torishop_purchase_confirm")
+			killOverlay()
 			TBMenu:showStatusMessage(TB_MENU_LOCALIZED.STOREPURCHASESERVERERROR)
 		end)
 end
@@ -5710,9 +5748,9 @@ function Store:showStoreItemInfo(item, noReload, updateOverride)
 			else
 				buyWithStText:addAdaptedText(true, TB_MENU_LOCALIZED.STOREBUYFOR .. " " .. numberFormat(item.now_usd_price) .. " ST", nil, nil, nil, LEFTMID)
 				buyWithSt:addMouseUpHandler(function()
-						TBMenu:showConfirmationWindow(TB_MENU_LOCALIZED.STOREPURCHASECONFIRM .. " " .. item.itemname .. " " .. TB_MENU_LOCALIZED.STOREPURCHASEFOR .. " " .. numberFormat(item.now_usd_price) .. " " .. TB_MENU_LOCALIZED.WORDSHIAITOKENS .. "?\n" .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT1 ..  " " .. numberFormat(TB_MENU_PLAYER_INFO.data.st - item.now_usd_price) .. " ST " .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT2, function()
-								Store:buyItem(item, MODE_ST)
-							end)
+						-- No Lua confirmation window: buyItem/buy_st always go
+						-- through the engine confirmation box.
+						Store:buyItem(item, MODE_ST)
 					end)
 			end
 		else
@@ -5796,9 +5834,9 @@ function Store:showStoreItemInfo(item, noReload, updateOverride)
 		else
 			buyWithTcText:addAdaptedText(true, TB_MENU_LOCALIZED.STOREBUYFOR .. " " .. numberFormat(item.now_tc_price) .. " TC", nil, nil, nil, LEFTMID)
 			buyWithTc:addMouseUpHandler(function()
-				TBMenu:showConfirmationWindow(TB_MENU_LOCALIZED.STOREPURCHASECONFIRM .. " " .. item.itemname .. " " .. TB_MENU_LOCALIZED.STOREPURCHASEFOR .. " " .. numberFormat(item.now_tc_price) .. " " .. TB_MENU_LOCALIZED.WORDTORICREDITS .. "?\n" .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT1 .. " " .. numberFormat(TB_MENU_PLAYER_INFO.data.tc - item.now_tc_price) .. " TC " .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT2, function()
-						Store:buyItem(item, MODE_TC)
-					end)
+				-- No Lua confirmation window: buyItem/buy_tc always go
+				-- through the engine confirmation box.
+				Store:buyItem(item, MODE_TC)
 			end)
 		end
 	end

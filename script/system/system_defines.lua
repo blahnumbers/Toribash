@@ -2647,13 +2647,25 @@ function upload_texture_image(target, filepath) end
 ---@param mode TextureDisplayMode
 function submit_texture_item_mode(inventid, mode) end
 
----Submits item purchase request for Toricredits
----@param data string
-function buy_tc(data) end
+---Requests an item purchase for Toricredits. Always shows the engine
+---confirmation box first: nothing is posted until the player presses OK
+---in the box (the engine line in the box shows the item id and price from
+---`data`). Returns false when refused because another dialog is already
+---open; returns true once the box is open (the purchase itself is still
+---pending the player's OK). Listen to the `"confirm_box_result"` hook
+---with action index `400` for the outcome: `accepted` is true only when
+---the player pressed OK and the purchase was posted.
+---@param data string `"<itemid>:<price>"`
+---@param message string|nil Optional text shown above the engine price line
+---@return boolean shown
+function buy_tc(data, message) end
 
----Submits item purchase request for Shiai Tokens
----@param data string
-function buy_st(data) end
+---Requests an item purchase for Shiai Tokens. Behaves exactly like
+---`buy_tc` (engine confirmation box, action index `400`).
+---@param data string `"<itemid>:<price>"`
+---@param message string|nil Optional text shown above the engine price line
+---@return boolean shown
+function buy_st(data, message) end
 
 ---Registers a list of items available for in-app purchases
 ---@param itemids integer[]
