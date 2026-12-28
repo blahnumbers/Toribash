@@ -2811,18 +2811,19 @@ function Replays:showReplayDownloadPopup(rplname)
 	local replayFile = nil
 	downloadWait:addCustomDisplay(true, function()
 			frames = frames + UIElement.frameScale
-			if (frames > 600) then
-				-- The download never appeared (refused or failed): do not
-				-- leave the popup up forever.
-				notificationView:kill()
-				return
-			end
 			if (replayFile == nil and frames >= 10) then
 				replayFile = Files.Open("../replay/downloads/" .. rplname .. ".rpl", FILES_MODE_READONLY)
 			end
 			if (replayFile) then
 				if (not replayFile:isDownloading()) then
 					replayFile:close()
+					replayFile = nil
+					if (not Files.Exists("../replay/downloads/" .. rplname .. ".rpl")) then
+						-- Download ended without a file (refused or failed):
+						-- dismiss quietly instead of claiming it was saved.
+						notificationView:kill()
+						return
+					end
 					notificationView:addAdaptedText(false, TB_MENU_LOCALIZED.REPLAYSREPLAYSAVEDINFO, nil, nil, nil, nil, nil, nil, nil, nil, { 1, 1, 1, notificationView.bgColor[4] })
 					local framesN = 0
 					downloadWait:addCustomDisplay(true, function()
