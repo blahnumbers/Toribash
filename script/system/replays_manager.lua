@@ -2811,6 +2811,12 @@ function Replays:showReplayDownloadPopup(rplname)
 	local replayFile = nil
 	downloadWait:addCustomDisplay(true, function()
 			frames = frames + UIElement.frameScale
+			if (frames > 600) then
+				-- The download never appeared (refused or failed): do not
+				-- leave the popup up forever.
+				notificationView:kill()
+				return
+			end
 			if (replayFile == nil and frames >= 10) then
 				replayFile = Files.Open("../replay/downloads/" .. rplname .. ".rpl", FILES_MODE_READONLY)
 			end
@@ -3217,20 +3223,18 @@ function Replays:showReplayVoteWindow(replay)
 	voteSubmit:addChild({ shift = { 15, 5 }}):addAdaptedText(true, TB_MENU_LOCALIZED.BUTTONSUBMIT)
 	voteSubmit:addMouseHandlers(nil, function()
 			local info = replay.id .. ";" .. replayVote[1] .. ";" .. voteCommentInput.textfieldstr[1]
-			show_dialog_box(ReplaysInternal.ReplayVoteAction, TB_MENU_LOCALIZED.REPLAYSVOTECONFIRM1 .. " " .. replayVote[1] .. " " .. TB_MENU_LOCALIZED.REPLAYSVOTECONFIRM2, info)
-			local waitOverlay = UIElement:new({
-				parent = TBMenu.MenuMain,
-				pos = { 0, 0 },
-				size = { TBMenu.MenuMain.size.w, TBMenu.MenuMain.size.h },
-				interactive = true
-			})
-			waitOverlay:addMouseHandlers(nil, nil, function(x)
-					if (x > WIN_W / 2) then
-						voteOverlay:kill()
-						Replays:getServerReplays(Replays.ServerCacheSettings.action, Replays.ServerCacheSettings.offset, Replays.ServerCacheSettings.search)
-					end
-					waitOverlay:kill()
-				end)
+			-- The box reports OK/Cancel itself; a refused dialog changes
+			-- nothing (and no waiter overlay is left behind to guess).
+			if (show_dialog_box(ReplaysInternal.ReplayVoteAction, TB_MENU_LOCALIZED.REPLAYSVOTECONFIRM1 .. " " .. replayVote[1] .. " " .. TB_MENU_LOCALIZED.REPLAYSVOTECONFIRM2, info)) then
+				add_hook("confirm_box_result", "replay_vote_confirm", function(actionIndex, accepted)
+						if (actionIndex ~= ReplaysInternal.ReplayVoteAction) then return end
+						remove_hook("confirm_box_result", "replay_vote_confirm")
+						if (accepted) then
+							voteOverlay:kill()
+							Replays:getServerReplays(Replays.ServerCacheSettings.action, Replays.ServerCacheSettings.offset, Replays.ServerCacheSettings.search)
+						end
+					end)
+			end
 		end)
 
 	local voteWaiter = voteView:addChild({})
@@ -3472,8 +3476,11 @@ function Replays:showServerReplayInfo(viewElement, replay)
 	})
 	replayDownloadButton:addAdaptedText(false, TB_MENU_LOCALIZED.REPLAYSSAVEREPLAY)
 	replayDownloadButton:addMouseHandlers(nil, function()
-			download_replay(replay.id, replay.name:gsub("%s", "_"))
-			Replays:showReplayDownloadPopup(replay.name:gsub("%s", "_"))
+			-- Same cleaned name for the download and the popup watcher, so
+			-- titles with '/' or ':' cannot lose the file or stall the popup.
+			local cleanName = replay.name:gsub("%s", "_"):gsub("[/\\:]", "_")
+			download_replay(replay.id, cleanName)
+			Replays:showReplayDownloadPopup(cleanName)
 		end)
 	local replayCommentsButton = viewElement:addChild({
 		pos = { 10, -viewElement.size.h / 8 * 2 },

@@ -804,7 +804,12 @@ function Bounty:displayBountyAdd(viewElement)
 					loadingMark:kill(true)
 					TBMenu:displayLoadingMarkSmall(loadingMark, TB_MENU_LOCALIZED.NETWORKLOADING)
 
-					if (dialogShown) then
+					if (not dialogShown) then
+						-- Dialog refused (another box is open): cancel like a
+						-- rejected box so the request cannot stall the queue.
+						overlay:kill()
+						Request:cancelCurrentRequest()
+					else
 						add_hook("confirm_box_result", "tbMenuBountyAddRequest_confirm", function(actionIndex, accepted)
 								if (actionIndex ~= BOUNTY_ADD_ACTION) then return end
 								remove_hook("confirm_box_result", "tbMenuBountyAddRequest_confirm")
