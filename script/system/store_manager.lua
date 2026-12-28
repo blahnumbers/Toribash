@@ -4960,19 +4960,12 @@ function Store:buyItem(item, mode)
 			overlay = nil
 		end
 	end
-	-- OK-while-busy fires network_error (with the engine's busy text)
-	-- before the box closes; remember purchase errors so the result hook
-	-- can report them instead of treating them as a plain cancel.
-	local purchaseError = nil
-	add_hook("network_error", "torishop_purchase_confirm", function(data)
-			if (type(data) == "string" and data:sub(1, 9) == "Purchase ") then
-				purchaseError = data
-			end
-		end)
-	add_hook("confirm_box_result", "torishop_purchase_confirm", function(actionIndex, accepted)
+	-- The box reports busy/send failures as a reason string on this hook
+	-- (third argument), so only this purchase ever sees its own error -
+	-- never the global network_error, which would fail other requests.
+	add_hook("confirm_box_result", "torishop_purchase_confirm", function(actionIndex, accepted, reason)
 			if (actionIndex ~= 400) then return end
 			remove_hook("confirm_box_result", "torishop_purchase_confirm")
-			remove_hook("network_error", "torishop_purchase_confirm")
 			if (accepted) then
 				overlay = TBMenu:spawnWindowOverlay()
 				local purchasing = overlay:addChild({
@@ -4996,8 +4989,8 @@ function Store:buyItem(item, mode)
 			else
 				Store._purchasePending = false
 				killOverlay()
-				if (purchaseError ~= nil) then
-					TBMenu:showStatusMessage(purchaseError)
+				if (reason ~= nil) then
+					TBMenu:showStatusMessage(reason)
 				end
 			end
 		end)
