@@ -53,6 +53,8 @@ end
 function ChatEmoji.GetTexture(emoji)
 	if not textures[emoji] then
 		textures[emoji] = load_texture(ChatEmoji.Folder .. emoji.file)
+		-- Elements with the same picture unload it with the last of them, unless it's listed here as well
+		table.insert(UIElementTextureCache, textures[emoji])
 	end
 	return textures[emoji]
 end

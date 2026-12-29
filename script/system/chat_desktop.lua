@@ -38,8 +38,7 @@ local KEY_TAB, KEY_ENTER, KEY_KEYPAD_ENTER, KEY_UP, KEY_DOWN = 9, 13, 271, 273, 
 local MAX_INPUT = 255
 ---Seconds the text has to stay the same before suggestions show by themselves
 local TYPING_DELAY = 0.5
-local SUGGESTION_LINE_HEIGHT = 21
-local MIN_SUGGESTION_HEIGHT = 34
+local SUGGESTION_HEIGHT = 34
 local MAX_SUGGESTIONS_SHOWN = 6
 
 local INPUT_COLOUR = { 32 / 255, 32 / 255, 32 / 255 }
@@ -593,14 +592,30 @@ end
 
 -- Suggestions ---------------------------------------------------------------------------------------------------------
 
+---Cuts a text that's too long for one line, only needed in small windows
+---@param text string
+---@param width number
+---@return string
+local function fit_line(text, width)
+	local function get_width(part)
+		local plain = part:gsub("%^%d%d", ""):gsub("%%%d%d%d", "")
+		return get_string_length(plain, FONTS.SMALL)
+	end
+	if get_width(text) <= width then
+		return text
+	end
+	local length = utf8.safe_len(text)
+	while length > 0 and get_width(utf8.safe_sub(text, 1, length) .. "...") > width do
+		length = length - 1
+	end
+	-- Not in the middle of a colour code
+	return utf8.safe_sub(text, 1, length):gsub("[%^%%]%d*$", "") .. "..."
+end
+
 ---@param found ChatSuggestion[]
 local function build_suggestions(found)
 	local x, y, width = input_row.pos.x, input_row.pos.y, input_row.size.w
-	local wrapped, row_height = {}, MIN_SUGGESTION_HEIGHT
-	for i, suggestion in ipairs(found) do
-		wrapped[i] = textAdapt(suggestion.text, FONTS.SMALL, 1, math.max(30, width - 44))
-		row_height = math.max(row_height, #wrapped[i] * SUGGESTION_LINE_HEIGHT + 12)
-	end
+	local row_height = SUGGESTION_HEIGHT
 	local count = math.max(1, math.min(#found, MAX_SUGGESTIONS_SHOWN, math.floor((y - 16) / row_height)))
 	local height = count * row_height + 8
 
@@ -613,7 +628,7 @@ local function build_suggestions(found)
 	local reload, _, _, list_view, list =
 		TBMenu:prepareScrollableList(suggestion_root, 4, 4, SCROLLBAR_WIDTH, TB_MENU_DEFAULT_BG_COLOR)
 	local elements = {}
-	for i, lines in ipairs(wrapped) do
+	for i, suggestion in ipairs(found) do
 		local holder = list:addChild({ pos = { 0, (i - 1) * row_height }, size = { list.size.w, row_height } })
 		local row = holder:addChild({
 			pos = { 6, 2 },
@@ -627,26 +642,15 @@ local function build_suggestions(found)
 			uiColor = TB_MENU_UI_TEXT_COLOR,
 		})
 		row:addMouseUpHandler(function()
-			if #found[i].fill <= MAX_INPUT then
-				set_input(found[i].fill)
+			if #suggestion.fill <= MAX_INPUT then
+				set_input(suggestion.fill)
 			end
 		end)
-		-- A wrapped line starts in the colour the line before it ended on
-		local colour_code = ""
-		for j, line in ipairs(lines) do
-			local label = row:addChild({
-				pos = { 10, 4 + (j - 1) * SUGGESTION_LINE_HEIGHT },
-				size = { row.size.w - 20, SUGGESTION_LINE_HEIGHT },
-				uiColor = TB_MENU_UI_TEXT_COLOR,
-			})
-			local line_text = colour_code .. line
-			label:addCustomDisplay(false, function()
-				label:uiText(line_text, nil, nil, FONTS.SMALL, LEFTMID, 1)
-			end)
-			for code in line:gmatch("[%^%%]%d%d+") do
-				colour_code = code
-			end
-		end
+		local label = row:addChild({ pos = { 10, 0 }, size = { row.size.w - 20, row.size.h }, uiColor = TB_MENU_UI_TEXT_COLOR })
+		local label_text = fit_line(suggestion.text, label.size.w)
+		label:addCustomDisplay(false, function()
+			label:uiText(label_text, nil, nil, FONTS.SMALL, LEFTMID, 1)
+		end)
 		holder:hide()
 		elements[#elements + 1] = holder
 	end
@@ -669,6 +673,9 @@ local function build_suggestions(found)
 	end
 	local scroll_bar = TBMenu:spawnScrollBar(list, #elements, row_height)
 	scroll_bar:makeScrollBar(list, elements, reload)
+	if count >= #found then
+		scroll_bar:hide(true)
+	end
 end
 
 ---@type ChatPermissions?
