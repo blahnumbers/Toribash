@@ -266,12 +266,9 @@ end
 ---Requests new suggestions after user's done typing
 function ChatDesktop:onInputChanged()
 	-- Message length limit is in bytes, text field only checks the number of symbols
-	local text = self.InputField.textfieldstr[1]
-	while (#text > ChatManager.MaxLength) do
-		text = utf8.safe_sub(text, 1, utf8.safe_len(text) - 1)
-		self.InputField.textfieldstr[1] = text
-		self.InputField.textfieldindex = math.min(self.InputField.textfieldindex, utf8.safe_len(text))
-	end
+	local text = ChatManager.TrimText(self.InputField.textfieldstr[1])
+	self.InputField.textfieldstr[1] = text
+	self.InputField.textfieldindex = math.min(self.InputField.textfieldindex, utf8.safe_len(text))
 	self:destroySuggestions()
 	self.SuggestionsClock = UIElement.clock + self.SuggestionsDelay
 	self.SuggestionsForced = false
@@ -288,7 +285,7 @@ function ChatDesktop:onInputKey(key)
 	elseif (key == 9) then -- tab
 		local text, cursor = self:getInputText()
 		local completed, newCursor = ChatSuggestions.Complete(ChatSuggestions.Get(text, cursor, true), text, cursor)
-		if (completed ~= nil and #completed <= ChatManager.MaxLength) then
+		if (completed ~= nil and #completed <= ChatManager.GetMaxLength(completed)) then
 			self:setInputText(completed, utf8.safe_len(completed:sub(1, newCursor)))
 		end
 		self:destroySuggestions()
@@ -373,7 +370,7 @@ function ChatDesktop:spawnEmojiPicker()
 	local posY = math.max(8, self.InputHolder.pos.y - height - 8)
 	ChatEmoji.SpawnPicker(self.EmojiPicker, posX, posY, 1, function(emoji)
 		local text, cursor = self:getInputText()
-		if (#text + #emoji.code <= ChatManager.MaxLength) then
+		if (#text + #emoji.code <= ChatManager.GetMaxLength(text)) then
 			self:setInputText(text:sub(1, cursor) .. emoji.code .. text:sub(cursor + 1), self.InputField.textfieldindex + #emoji.code)
 		end
 		self:destroyEmojiPicker()

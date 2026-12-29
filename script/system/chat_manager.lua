@@ -1,4 +1,5 @@
 require("system.ignore_manager")
+require("system.playerinfo_manager")
 
 ---@class ChatLine
 ---@field text string As shown: the player's name without its brackets, the censor applied
@@ -6,6 +7,7 @@ require("system.ignore_manager")
 ---@field type ChatMessageType
 ---@field tab integer
 ---@field clock number When it arrived
+---@field isOwn boolean Whether it was sent by the local player
 ---@field hasLink boolean? Set once it's laid out
 
 ---@class ChatTab
@@ -33,7 +35,7 @@ if (ChatManager == nil) then
 	---@field ActiveTab integer
 	---@field History string[] Previously sent messages, oldest first
 	---@field MaxLines integer Max number of messages per tab
-	---@field MaxLength integer Max size of a message or a command in bytes
+	---@field MaxLength integer Max size of a command in bytes
 	ChatManager = {
 		Lines = { [0] = {} },
 		Tabs = { { id = 0, name = "", unread = 0 } },
@@ -111,6 +113,12 @@ function ChatManagerInternal.FormatMessage(text, isPlayer)
 	return text, 0
 end
 
+---@param name string May include color codes and a clan tag
+---@return boolean
+function ChatManagerInternal.IsOwnName(name)
+	return PlayerInfo.Get(name).username:lower() == PlayerInfo.Get().username:lower()
+end
+
 ---@param id integer
 ---@return ChatTab?
 function ChatManager.GetTab(id)
@@ -136,8 +144,10 @@ function ChatManagerInternal.RefreshTabs()
 				tab, ChatManager.Lines[id] = nil, nil
 			end
 			if (not tab) then
-				local lines = ChatManager.Lines[id]
-				tab, changed = { id = id, name = name, unread = lines and id ~= ChatManager.ActiveTab and #lines or 0 }, true
+				tab, changed = { id = id, name = name, unread = 0 }, true
+				for _, line in ipairs(id ~= ChatManager.ActiveTab and ChatManager.Lines[id] or {}) do
+					tab.unread = tab.unread + (line.isOwn and 0 or 1)
+				end
 			end
 			changed = changed or tab.name ~= name
 			tab.name = name
@@ -221,7 +231,8 @@ function ChatManagerInternal.OnMessage(text, type, tab)
 		if (part ~= "") then
 			local shown, nameEnd = ChatManagerInternal.FormatMessage(part, isPlayer)
 			---@type ChatLine
-			local line = { text = shown, nameEnd = nameEnd, type = type, tab = tab, clock = os.clock_real() }
+			local line = { text = shown, nameEnd = nameEnd, type = type, tab = tab, clock = os.clock_real(),
+				isOwn = nameEnd > 0 and ChatManagerInternal.IsOwnName(shown:sub(1, nameEnd - 1)) }
 			local lines = ChatManager.Lines[tab]
 			if (not lines) then
 				-- The client opens a whisper's tab just before its first message
@@ -233,7 +244,7 @@ function ChatManagerInternal.OnMessage(text, type, tab)
 			end
 			lines[#lines + 1] = line
 			local openTab = ChatManager.GetTab(tab)
-			if (openTab and tab ~= ChatManager.ActiveTab) then
+			if (openTab and tab ~= ChatManager.ActiveTab and not line.isOwn) then
 				openTab.unread = openTab.unread + 1
 			end
 			ChatManagerInternal.Notify("message", line)
@@ -241,13 +252,32 @@ function ChatManagerInternal.OnMessage(text, type, tab)
 	end
 end
 
+---Returns max length of the message in bytes. \
+---Server ignores longer room messages and cuts longer whispers.
+---@param text string
+---@return integer
+function ChatManager.GetMaxLength(text)
+	if (text:sub(1, 1) == "/") then
+		return ChatManager.MaxLength
+	end
+	return ChatManager.ActiveTab == 0 and 123 or 200
+end
+
+---Cuts text to the length that can be sent
+---@param text string
+---@return string
+function ChatManager.TrimText(text)
+	while (#text > ChatManager.GetMaxLength(text)) do
+		text = utf8.safe_sub(text, 1, utf8.safe_len(text) - 1)
+	end
+	return text
+end
+
 ---Sends a message to the open tab, or runs a command
 ---@param text string
 function ChatManager.Send(text)
 	text = text:gsub("[\r\n]", "")
-	while (#text > ChatManager.MaxLength) do
-		text = utf8.safe_sub(text, 1, utf8.safe_len(text) - 1)
-	end
+	text = ChatManager.TrimText(text)
 	if (text == "") then
 		return
 	end

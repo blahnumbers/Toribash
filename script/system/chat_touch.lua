@@ -472,7 +472,9 @@ function TBHud:initChat()
 			self.ChatHolder.destroySuggestions()
 			closeEmojiPicker()
 
-			local text = chatInputField.textfieldstr[1]
+			local text = ChatManager.TrimText(chatInputField.textfieldstr[1])
+			chatInputField.textfieldstr[1] = text
+			chatInputField.textfieldindex = math.min(chatInputField.textfieldindex, utf8.safe_len(text))
 			local isCommand = text:sub(1, 1) == "/"
 			-- Words the device suggests get in the way of commands
 			set_menu_keyboard(chatInputField.inputType, not isCommand, chatInputField.returnKeyType)
