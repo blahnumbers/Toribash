@@ -3437,15 +3437,6 @@ function get_chat_tab_name(id) end
 ---@param id integer
 function close_chat_tab(id) end
 
----@class ChatTabInfo
----@field id integer 0 is the room's own tab
----@field name string For a whisper, the other player's name
----@field whisper boolean
-
----Returns the chat tabs that are open
----@return ChatTabInfo[]
-function get_chat_tabs() end
-
 ---@class ClientCommandInfo
 ---@field name string
 ---@field alias string Short name, empty if there's none

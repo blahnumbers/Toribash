@@ -21,9 +21,9 @@ local view = {
 }
 
 ---@type ChatTextStyle
-local chatStyle = { font = FONTS.SMALL + 10, scale = 0.72, width = 0, emoji = 20, emoji_y = 1 }
+local chatStyle = { font = FONTS.SMALL + 10, scale = 0.72, width = 0, emoji = 20, emojiY = 1 }
 ---@type ChatTextStyle
-local miniStyle = { font = FONTS.SMALL + 10, scale = 0.55, width = 0, emoji = 16, emoji_y = 1 }
+local miniStyle = { font = FONTS.SMALL + 10, scale = 0.55, width = 0, emoji = 16, emojiY = 1 }
 local MINI_LINE_HEIGHT = 20
 
 ---How many rows each message takes in the chat, once it's there
@@ -262,7 +262,7 @@ function TBHud:updateChatTabs()
 			if (not self.ChatHolder:isDisplayed()) then
 				button:hide()
 			end
-			if (self.__waitingWhisper and tab.whisper) then
+			if (self.__waitingWhisper and tab.id > 0) then
 				self.__waitingWhisper = false
 				self:switchChatTab(tab.id)
 			end

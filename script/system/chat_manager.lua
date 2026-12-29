@@ -1,21 +1,16 @@
----Chat manager
----Everything about the chat that doesn't depend on how it looks: messages, tabs, unread counts, what was typed before
----and sending. The desktop chat (chat_desktop.lua) and the touch chat (chat_touch.lua) are two views of it (as of 5.80)
-
 require("system.ignore_manager")
 
 ---@class ChatLine
 ---@field text string As shown: the player's name without its brackets, the censor applied
----@field name_end integer Bytes of `text` that belong to the player's name, 0 when nobody said it
+---@field nameEnd integer Bytes of `text` that belong to the player's name, 0 when nobody said it
 ---@field type ChatMessageType
 ---@field tab integer
 ---@field clock number When it arrived
----@field has_link boolean? Set once it's laid out
+---@field hasLink boolean? Set once it's laid out
 
 ---@class ChatTab
 ---@field id integer 0 is the room's own tab
 ---@field name string
----@field whisper boolean
 ---@field unread integer
 
 ---@alias ChatEvent
@@ -25,37 +20,50 @@ require("system.ignore_manager")
 ---| "tabs" Tabs were opened, closed or renamed
 ---| "active" Another tab was opened
 
----@class ChatManager
----@field Lines table<integer, ChatLine[]> Messages of each tab, oldest first
----@field Tabs ChatTab[]
----@field ActiveTab integer
----@field History string[] What was typed before, oldest first
----@field MaxLines integer How many messages each tab keeps
-ChatManager = ChatManager or {
-	Lines = { [0] = {} },
-	Tabs = { { id = 0, name = "", whisper = false, unread = 0 } },
-	ActiveTab = 0,
-	History = {},
-	MaxLines = 1024,
-	HookName = "__tbChatManager",
-}
+if (ChatManager == nil) then
+	---**Chat manager class**
+	---
+	---Messages, tabs and sending for both desktop and mobile chat
+	---
+	---**Version 5.80**
+	---* Initial release
+	---@class ChatManager
+	---@field Lines table<integer, ChatLine[]> Messages of each tab, oldest first
+	---@field Tabs ChatTab[]
+	---@field ActiveTab integer
+	---@field History string[] Previously sent messages, oldest first
+	---@field MaxLines integer Max number of messages per tab
+	---@field MaxLength integer Max size of a message or a command in bytes
+	ChatManager = {
+		Lines = { [0] = {} },
+		Tabs = { { id = 0, name = "", unread = 0 } },
+		ActiveTab = 0,
+		History = {},
+		MaxLines = 1024,
+		MaxLength = 255,
+		HookName = "__tbChatManager",
+		ver = 5.80
+	}
+	ChatManager.__index = ChatManager
+end
+
+---Helper functions for **ChatManager** class
+local ChatManagerInternal = {}
 
 local MAX_TABS = 8
----The most bytes the client takes in one message or command
-local MAX_INPUT = 255
 ---Seconds between checks for tabs the client closed by itself, when leaving a room
 local TABS_REFRESH = 0.5
 
 ---@type table<string, fun(event: ChatEvent, value: any)>
 local listeners = {}
-local tabs_stale = true
-local tabs_checked_at = -math.huge
+local tabsStale = true
+local tabsCheckedAt = -math.huge
 ---How far back in what was typed before the input is, 0 for not at all
-local history_step = 0
+local historyStep = 0
 
 ---@param event ChatEvent
 ---@param value any
-local function notify(event, value)
+function ChatManagerInternal.Notify(event, value)
 	for _, listener in pairs(listeners) do
 		listener(event, value)
 	end
@@ -68,20 +76,15 @@ function ChatManager.Listen(name, callback)
 	listeners[name] = callback
 end
 
----@param name string
-function ChatManager.StopListening(name)
-	listeners[name] = nil
-end
-
----Splits the colour and font codes off the front of a text
+---Splits the color and font codes off the front of a text
 ---@param text string
 ---@return string codes
 ---@return string rest
-local function split_codes(text)
+function ChatManagerInternal.SplitCodes(text)
 	local codes = ""
-	while true do
+	while (true) do
 		local code = text:match("^[%^~]%d%d") or text:match("^%%%d%d%d")
-		if not code then
+		if (not code) then
 			return codes, text
 		end
 		codes, text = codes .. code, text:sub(#code + 1)
@@ -90,19 +93,19 @@ end
 
 ---"<name> message" is shown as "name: message", and the "* " in front of the game's own messages is left out
 ---@param text string
----@param is_player boolean
+---@param isPlayer boolean
 ---@return string
----@return integer name_end
-local function format_message(text, is_player)
-	local codes, rest = split_codes(text)
-	if is_player then
+---@return integer nameEnd
+function ChatManagerInternal.FormatMessage(text, isPlayer)
+	local codes, rest = ChatManagerInternal.SplitCodes(text)
+	if (isPlayer) then
 		local name, body = rest:match("^<([^>]+)>(.*)$")
-		if name then
+		if (name) then
 			local head = codes .. name .. ":"
-			local _, said = split_codes(body)
+			local _, said = ChatManagerInternal.SplitCodes(body)
 			return head .. (said:sub(1, 1) == " " and "" or " ") .. body, #head
 		end
-	elseif rest:sub(1, 1) == "*" then
+	elseif (rest:sub(1, 1) == "*") then
 		return codes .. rest:sub(2):gsub("^ ", ""), 0
 	end
 	return text, 0
@@ -112,90 +115,86 @@ end
 ---@return ChatTab?
 function ChatManager.GetTab(id)
 	for _, tab in ipairs(ChatManager.Tabs) do
-		if tab.id == id then
+		if (tab.id == id) then
 			return tab
 		end
 	end
 	return nil
 end
 
----Asks the client which tabs are open
-local function refresh_tabs()
-	tabs_stale, tabs_checked_at = false, os.clock_real()
+---Updates the list of open tabs. Client clears the name of a tab when it's closed.
+function ChatManagerInternal.RefreshTabs()
+	tabsStale, tabsCheckedAt = false, os.clock_real()
+	local room = get_room_info()
 	local open, changed = {}, false
-	for i, found in ipairs(get_chat_tabs()) do
-		if found.id == 0 then
-			local room = get_room_info()
-			found.name = room and room.name or ""
-		end
-		local known = ChatManager.GetTab(found.id)
-		if known and (found.id == 0 or known.name == "" or known.name == found.name) then
-			changed = changed or known.name ~= found.name or known.whisper ~= found.whisper
-			known.name, known.whisper = found.name, found.whisper
-			open[i] = known
-		else
-			-- A closed tab's place is used again for the next one
-			if known then
-				ChatManager.Lines[found.id] = nil
+	for id = 0, MAX_TABS - 1 do
+		local name = id == 0 and (room and room.name or "") or get_chat_tab_name(id)
+		if (id == 0 or name ~= "") then
+			local tab = ChatManager.GetTab(id)
+			if (tab and id > 0 and tab.name ~= name and tab.name ~= "") then
+				-- It was closed and its place was used for another one
+				tab, ChatManager.Lines[id] = nil, nil
 			end
-			open[i], changed = { id = found.id, name = found.name, whisper = found.whisper, unread = 0 }, true
-			local lines = ChatManager.Lines[found.id]
-			if lines and found.id ~= ChatManager.ActiveTab then
-				open[i].unread = #lines
+			if (not tab) then
+				local lines = ChatManager.Lines[id]
+				tab, changed = { id = id, name = name, unread = lines and id ~= ChatManager.ActiveTab and #lines or 0 }, true
 			end
+			changed = changed or tab.name ~= name
+			tab.name = name
+			open[#open + 1] = tab
 		end
 	end
 	changed = changed or #open ~= #ChatManager.Tabs
 	ChatManager.Tabs = open
-	if not changed then
+	if (not changed) then
 		return
 	end
 	for id in pairs(ChatManager.Lines) do
-		if not ChatManager.GetTab(id) then
+		if (not ChatManager.GetTab(id)) then
 			ChatManager.Lines[id] = nil
 		end
 	end
-	if not ChatManager.GetTab(ChatManager.ActiveTab) then
+	if (not ChatManager.GetTab(ChatManager.ActiveTab)) then
 		ChatManager.SetActiveTab(0)
 	end
-	notify("tabs")
+	ChatManagerInternal.Notify("tabs")
 end
 
 ---@param id integer
 function ChatManager.SetActiveTab(id)
 	local tab = ChatManager.GetTab(id)
-	if not tab and id ~= 0 then
+	if (not tab and id ~= 0) then
 		return
 	end
-	if tab then
+	if (tab) then
 		tab.unread = 0
 	end
-	if ChatManager.ActiveTab ~= id then
+	if (ChatManager.ActiveTab ~= id) then
 		ChatManager.ActiveTab = id
-		notify("active")
+		ChatManagerInternal.Notify("active")
 	end
 end
 
 ---@param id integer
 function ChatManager.CloseTab(id)
-	if id < 1 or not ChatManager.GetTab(id) then
+	if (id < 1 or not ChatManager.GetTab(id)) then
 		return
 	end
 	close_chat_tab(id)
-	refresh_tabs()
+	ChatManagerInternal.RefreshTabs()
 end
 
 ---@param id integer
 function ChatManager.Clear(id)
 	ChatManager.Lines[id] = {}
-	notify("cleared", id)
+	ChatManagerInternal.Notify("cleared", id)
 end
 
 ---Messages of the open tab
 ---@return ChatLine[]
 function ChatManager.GetActiveLines()
 	local lines = ChatManager.Lines[ChatManager.ActiveTab]
-	if not lines then
+	if (not lines) then
 		lines = {}
 		ChatManager.Lines[ChatManager.ActiveTab] = lines
 	end
@@ -205,39 +204,39 @@ end
 ---@param text string
 ---@param type ChatMessageType
 ---@param tab integer
-local function on_message(text, type, tab)
-	if tab < 0 or tab >= MAX_TABS then
+function ChatManagerInternal.OnMessage(text, type, tab)
+	if (tab < 0 or tab >= MAX_TABS) then
 		return
 	end
 	-- What run_cmd("clear") leaves behind: the client only cleared its own copy
-	if text:match("^clear%s*$") and type == MSGTYPE.INGAME then
+	if (text:match("^clear%s*$") and type == MSGTYPE.INGAME) then
 		ChatManager.Clear(ChatManager.ActiveTab)
 		return
 	end
-	if get_option("chatcensor") % 2 == 1 then
+	if (get_option("chatcensor") % 2 == 1) then
 		text = ChatIgnore.FilterInput(text)
 	end
-	local is_player = type == MSGTYPE.USER or type == MSGTYPE.PLAYER or type == MSGTYPE.WHISPER
+	local isPlayer = type == MSGTYPE.USER or type == MSGTYPE.PLAYER or type == MSGTYPE.WHISPER
 	for part in (text .. "\n"):gmatch("(.-)\r?\n") do
-		if part ~= "" then
-			local shown, name_end = format_message(part, is_player)
+		if (part ~= "") then
+			local shown, nameEnd = ChatManagerInternal.FormatMessage(part, isPlayer)
 			---@type ChatLine
-			local line = { text = shown, name_end = name_end, type = type, tab = tab, clock = os.clock_real() }
+			local line = { text = shown, nameEnd = nameEnd, type = type, tab = tab, clock = os.clock_real() }
 			local lines = ChatManager.Lines[tab]
-			if not lines then
+			if (not lines) then
 				-- The client opens a whisper's tab just before its first message
-				lines, tabs_stale = {}, true
+				lines, tabsStale = {}, true
 				ChatManager.Lines[tab] = lines
 			end
-			if #lines >= ChatManager.MaxLines then
-				notify("removed", table.remove(lines, 1))
+			if (#lines >= ChatManager.MaxLines) then
+				ChatManagerInternal.Notify("removed", table.remove(lines, 1))
 			end
 			lines[#lines + 1] = line
-			local open_tab = ChatManager.GetTab(tab)
-			if open_tab and tab ~= ChatManager.ActiveTab then
-				open_tab.unread = open_tab.unread + 1
+			local openTab = ChatManager.GetTab(tab)
+			if (openTab and tab ~= ChatManager.ActiveTab) then
+				openTab.unread = openTab.unread + 1
 			end
-			notify("message", line)
+			ChatManagerInternal.Notify("message", line)
 		end
 	end
 end
@@ -246,47 +245,47 @@ end
 ---@param text string
 function ChatManager.Send(text)
 	text = text:gsub("[\r\n]", "")
-	while #text > MAX_INPUT do
+	while (#text > ChatManager.MaxLength) do
 		text = utf8.safe_sub(text, 1, utf8.safe_len(text) - 1)
 	end
-	if text == "" then
+	if (text == "") then
 		return
 	end
 	add_chat_history(text)
-	if ChatManager.History[#ChatManager.History] ~= text then
+	if (ChatManager.History[#ChatManager.History] ~= text) then
 		table.insert(ChatManager.History, text)
 	end
-	history_step = 0
+	historyStep = 0
 
 	local command = text:lower():match("^/(%S+)%s*$")
 	send_chat_message(text, ChatManager.ActiveTab)
-	if command == "clear" or command == "cl" then
+	if (command == "clear" or command == "cl") then
 		ChatManager.Clear(ChatManager.ActiveTab)
 	end
 	-- /addtab, /closetab
-	refresh_tabs()
+	ChatManagerInternal.RefreshTabs()
 end
 
 ---What was typed before or after what the input shows now, "" past the newest
 ---@param back boolean
 ---@return string
 function ChatManager.StepHistory(back)
-	history_step = math.max(0, math.min(#ChatManager.History, history_step + (back and 1 or -1)))
-	return history_step == 0 and "" or ChatManager.History[#ChatManager.History - history_step + 1]
+	historyStep = math.max(0, math.min(#ChatManager.History, historyStep + (back and 1 or -1)))
+	return historyStep == 0 and "" or ChatManager.History[#ChatManager.History - historyStep + 1]
 end
 
-if #ChatManager.History == 0 then
+if (#ChatManager.History == 0) then
 	for _, text in ipairs(get_chat_history()) do
-		if text ~= "" then
+		if (text ~= "") then
 			table.insert(ChatManager.History, text)
 		end
 	end
 end
 
-add_hook("console_post", ChatManager.HookName, on_message)
+add_hook("console_post", ChatManager.HookName, ChatManagerInternal.OnMessage)
 add_hook("pre_draw", ChatManager.HookName, function()
-	if tabs_stale or os.clock_real() - tabs_checked_at > TABS_REFRESH then
-		refresh_tabs()
+	if (tabsStale or os.clock_real() - tabsCheckedAt > TABS_REFRESH) then
+		ChatManagerInternal.RefreshTabs()
 	end
 end)
 
