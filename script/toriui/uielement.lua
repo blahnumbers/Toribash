@@ -3195,7 +3195,9 @@ function UIElement.keyboardHooks()
 		end)
 	add_hook("key_up", "__uiManager", function(key)
 			if (TB_MENU_INPUT_ISACTIVE == true) then
-				return UIElement.handleKeyUp(key)
+				-- Not a tail call: the client wouldn't see that Enter in the chat came from here
+				local handled = UIElement.handleKeyUp(key)
+				return handled
 			end
 		end)
 	add_hook("text_input", "__uiManager", function(input)

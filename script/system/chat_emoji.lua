@@ -1,306 +1,113 @@
----Emoji for modern chat UI
----Adds the emoji picker and the input's frame, and names the emoji in chat on hover (as of 5.78)
----
----@author surge
+---The chat's emoji: the list, and the window to pick one from. Used by the desktop and the touch chat (as of 5.80)
 
----One of the engine's chat emoji
----@class DesktopChatEmoji
----@field code string What gets typed, and what the tooltips show
+---@class ChatEmoji
+---@field code string What's typed and sent
 ---@field file string
 
----Where `get_desktop_chat_emoji_regions()` says an emoji is drawn in chat
----@class DesktopChatEmojiRegion
----@field emoji integer Its index in the emoji list
----@field x number
----@field y number
----@field size number
+ChatEmoji = ChatEmoji or {
+	Folder = "../textures/chat/emoji/",
+	---What the button that opens the picker shows
+	ButtonCode = ":happy:",
+	---@type ChatEmoji[]
+	List = {
+		{ code = ":sorry:", file = "Sorry.png" },
+		{ code = ":thumbsup2:", file = "Thumbs Up 2.png" },
+		{ code = ":thumbsup:", file = "Thumbs Up.png" },
+		{ code = ":think:", file = "Thinking.png" },
+		{ code = ":thicc:", file = "THICC.png" },
+		{ code = ":suprised:", file = "Suprised.png" },
+		{ code = ":sleepy:", file = "Sleepy.png" },
+		{ code = ":sad:", file = "Sad.png" },
+		{ code = ":hype:", file = "Hype.png" },
+		{ code = ":happy:", file = "Happy.png" },
+		{ code = ":drool:", file = "Drool.png" },
+		{ code = ":dab:", file = "Dab.png" },
+		{ code = ":cryinglaughing:", file = "Crying Laughing.png" },
+		{ code = ":angry:", file = "Angry.png" },
+		{ code = ":tbcool:", file = "Cool.png" },
+	},
+}
 
-local HOOK_SET = "desktopChatEmoji"
-local GLOBAL_ID = 1021
-local BASE_INPUT_HEIGHT = 34
-local PICKER_COLUMNS = 5
-local CELL_SIZE = 40
-local EMOJI_FOLDER = "../textures/chat/emoji/"
-local BUTTON_EMOJI = ":happy:"
+local COLUMNS = 5
+local CELL = 40
+local PADDING = 8
 
----@type DesktopChatEmoji[]
-local emojis = get_desktop_chat_emojis()
-
----Holds the input's frame, the emoji button and the picker
----@type UIElement?
-local input_root
----@type UIElement?
-local picker
----Holds the tooltips over emoji in chat
----@type UIElement?
-local tooltip_root
----@type string?
-local input_key
----@type string?
-local regions_key
-
--- Read by chat_completion.lua and chat_scroll.lua, which stay out of the picker's way
-TB_CHAT_EMOJI_PICKER_OPEN = false
-
----Light UI mode drops small roundings, but the input's frame is always drawn rounded, so the button inside it and
----the picker above it keep theirs too (a square hover would poke out of the frame's corners)
----@param element UIElement
----@return UIElement
-local function keep_rounded(element)
-	element.shapeType = ROUNDED
-	return element
+---@type table<string, ChatEmoji>
+local by_code = {}
+for _, emoji in ipairs(ChatEmoji.List) do
+	by_code[emoji.code] = emoji
 end
 
-local function close_picker()
-	TB_CHAT_EMOJI_PICKER_OPEN = false
-	if picker then
-		picker:kill()
-		picker = nil
-	end
-end
+---Loaded the first time each is shown and kept, there are only a few
+---@type table<ChatEmoji, integer>
+local textures = {}
 
-local function destroy_emoji_ui()
-	close_picker()
-	if input_root then
-		input_root:kill()
-		input_root = nil
-	end
-	if tooltip_root then
-		tooltip_root:kill()
-		tooltip_root = nil
-	end
-	input_key, regions_key = nil, nil
-end
-
----Shows the emoji's code above it on hover
----@param element UIElement
 ---@param code string
-local function add_tooltip(element, code)
-	local popup = TBMenu:displayPopup(element, code, true)
-	popup:moveTo(0, -element.size.h - popup.size.h - 6)
+---@return ChatEmoji?
+function ChatEmoji.Get(code)
+	return by_code[code]
 end
 
----@param index integer
-local function insert_emoji(index)
-	if insert_desktop_chat_emoji(index - 1) then
-		close_picker()
+---@param emoji ChatEmoji
+---@return integer
+function ChatEmoji.GetTexture(emoji)
+	if not textures[emoji] then
+		textures[emoji] = load_texture(ChatEmoji.Folder .. emoji.file)
 	end
+	return textures[emoji]
 end
 
----@param input DesktopChatInput
+---Size of the picker at a scale of 1
+---@return number width
+---@return number height
+function ChatEmoji.GetPickerSize()
+	return COLUMNS * CELL + PADDING * 2, math.ceil(#ChatEmoji.List / COLUMNS) * CELL + PADDING * 2
+end
+
+---@param parent UIElement
+---@param x number
+---@param y number
 ---@param scale number
-local function toggle_picker(input, scale)
-	if picker then
-		close_picker()
-		return
-	end
-
-	TB_CHAT_EMOJI_PICKER_OPEN = true
-	-- Covers the screen so a click anywhere else closes it
-	picker = input_root:addChild({ size = { WIN_W, WIN_H }, interactive = true })
-	picker:addMouseUpHandler(close_picker)
-	local width, height = 216 * scale, 136 * scale
-	local panel = keep_rounded(picker:addChild({
-		pos = { math.max(8, input.x + input.w + 38 * scale - width), math.max(8, input.y - height - 8 * scale) },
-		size = { width, height },
+---@param on_pick fun(emoji: ChatEmoji)
+---@param tooltips boolean? Show each emoji's code when the mouse rests on it
+---@return UIElement
+function ChatEmoji.SpawnPicker(parent, x, y, scale, on_pick, tooltips)
+	local width, height = ChatEmoji.GetPickerSize()
+	local panel = parent:addChild({
+		pos = { x, y },
+		size = { width * scale, height * scale },
 		interactive = true,
 		shapeType = ROUNDED,
 		rounded = 7 * scale,
 		bgColor = TB_MENU_DEFAULT_DARKEST_COLOR,
-	}))
-	for index, emoji in ipairs(emojis) do
-		local column = (index - 1) % PICKER_COLUMNS
-		local row = math.floor((index - 1) / PICKER_COLUMNS)
-		local cell = keep_rounded(panel:addChild({
-			pos = { (8 + column * CELL_SIZE) * scale, (8 + row * CELL_SIZE) * scale },
-			size = { CELL_SIZE * scale, CELL_SIZE * scale },
+	})
+	-- Light UI mode drops small roundings, but the frame the picker belongs to is always drawn with its own
+	panel.shapeType = ROUNDED
+	for i, emoji in ipairs(ChatEmoji.List) do
+		local cell = panel:addChild({
+			pos = {
+				(PADDING + (i - 1) % COLUMNS * CELL) * scale,
+				(PADDING + math.floor((i - 1) / COLUMNS) * CELL) * scale,
+			},
+			size = { CELL * scale, CELL * scale },
 			interactive = true,
 			shapeType = ROUNDED,
 			rounded = 5 * scale,
 			bgColor = TB_MENU_DEFAULT_DARKEST_COLOR,
 			hoverColor = TB_MENU_DEFAULT_LIGHTER_COLOR,
 			pressedColor = TB_MENU_DEFAULT_BG_COLOR,
-		}))
-		cell:addChild({ shift = { 5 * scale, 5 * scale }, bgImage = EMOJI_FOLDER .. emoji.file })
+		})
+		cell.shapeType = ROUNDED
+		cell:addChild({ shift = { 5 * scale, 5 * scale }, bgImage = ChatEmoji.Folder .. emoji.file })
 		cell:addMouseUpHandler(function()
-			insert_emoji(index)
+			on_pick(emoji)
 		end)
-		add_tooltip(cell, emoji.code)
-	end
-end
-
----The input's rounded white fill and border. With the skin on, the engine's text field leaves its own
----background clear and only draws the text and caret over this
----@param input DesktopChatInput
----@param scale number
-local function build_input_frame(input, scale)
-	local frame = input_root:addChild({ pos = { input.x, input.y }, size = { input.w + 38 * scale, input.h } })
-	frame:addCustomDisplay(false, function()
-		local x, y, w, h, r = frame.pos.x, frame.pos.y, frame.size.w, frame.size.h, 4 * scale
-		local inner_radius = math.max(0, r - 1)
-
-		set_color(TB_MENU_UI_TEXT_COLOR[1], TB_MENU_UI_TEXT_COLOR[2], TB_MENU_UI_TEXT_COLOR[3], 180 / 255)
-		draw_quad(x + r, y + 1, w - 2 * r, h - 2)
-		draw_quad(x + 1, y + r, r - 1, h - 2 * r)
-		draw_quad(x + w - r, y + r, r - 1, h - 2 * r)
-		draw_disk(x + r, y + r, 0, inner_radius, 16, 1, -180, 90, 0)
-		draw_disk(x + w - r, y + r, 0, inner_radius, 16, 1, 90, 90, 0)
-		draw_disk(x + r, y + h - r, 0, inner_radius, 16, 1, -90, 90, 0)
-		draw_disk(x + w - r, y + h - r, 0, inner_radius, 16, 1, 0, 90, 0)
-
-		set_color(unpack(input.focused and TB_MENU_DEFAULT_BG_COLOR or TB_MENU_DEFAULT_INACTIVE_COLOR))
-		draw_quad(x + r, y, w - 2 * r, 1)
-		draw_quad(x + r, y + h - 1, w - 2 * r, 1)
-		draw_quad(x, y + r, 1, h - 2 * r)
-		draw_quad(x + w - 1, y + r, 1, h - 2 * r)
-		draw_disk(x + r, y + r, inner_radius, r, 16, 1, -180, 90, 0)
-		draw_disk(x + w - r, y + r, inner_radius, r, 16, 1, 90, 90, 0)
-		draw_disk(x + r, y + h - r, inner_radius, r, 16, 1, -90, 90, 0)
-		draw_disk(x + w - r, y + h - r, inner_radius, r, 16, 1, 0, 90, 0)
-	end)
-end
-
----@param input DesktopChatInput
----@param scale number
-local function build_picker_button(input, scale)
-	local button = keep_rounded(input_root:addChild({
-		pos = { input.x + input.w + 4 * scale, input.y },
-		size = { 34 * scale, input.h },
-		interactive = true,
-		shapeType = ROUNDED,
-		rounded = 6 * scale,
-		bgColor = input.skin and { 0, 0, 0, 0 } or TB_MENU_DEFAULT_BG_COLOR,
-		hoverColor = TB_MENU_DEFAULT_LIGHTER_COLOR,
-		pressedColor = TB_MENU_DEFAULT_DARKEST_COLOR,
-	}))
-	for _, emoji in ipairs(emojis) do
-		if emoji.code == BUTTON_EMOJI then
-			button:addChild({ shift = { 5 * scale, 5 * scale }, bgImage = EMOJI_FOLDER .. emoji.file })
-			break
+		if tooltips then
+			local popup = TBMenu:displayPopup(cell, emoji.code, true)
+			popup:moveTo(0, -cell.size.h - popup.size.h - 6)
 		end
 	end
-	button:addMouseUpHandler(function()
-		toggle_picker(input, scale)
-	end)
+	return panel
 end
 
--- The keys below only change when one of their values does, so they're only rebuilt then
-local input_values, input_values_key = {}, nil
-
----@return string
-local function get_input_key(input)
-	local v = input_values
-	if input_values_key and v[1] == input.x and v[2] == input.y and v[3] == input.w and v[4] == input.h
-		and v[5] == input.visible and v[6] == input.skin and v[7] == input.focused then
-		return input_values_key
-	end
-	v[1], v[2], v[3], v[4], v[5], v[6], v[7] = input.x, input.y, input.w, input.h, input.visible, input.skin, input.focused
-	input_values_key = table.concat({
-		input.x,
-		input.y,
-		input.w,
-		input.h,
-		tostring(input.visible),
-		tostring(input.skin),
-		tostring(input.focused),
-	}, ":")
-	return input_values_key
-end
-
-local regions_values, regions_values_key = {}, nil
----Shared stand-in for the frames the engine reports no regions on (chat not drawn, main menu open)
-local NO_REGIONS = {}
-
----@param regions DesktopChatEmojiRegion[]
----@param include boolean
----@return string
-local function get_regions_key(regions, include)
-	local v = regions_values
-	local count = include and #regions or 0
-	if regions_values_key and v.count == count then
-		local same = true
-		for i = 1, count do
-			local region, base = regions[i], (i - 1) * 4
-			if v[base + 1] ~= region.emoji or v[base + 2] ~= region.x or v[base + 3] ~= region.y or v[base + 4] ~= region.size then
-				same = false
-				break
-			end
-		end
-		if same then
-			return regions_values_key
-		end
-	end
-	v.count = count
-	local parts = {}
-	for i = 1, count do
-		local region, base = regions[i], (i - 1) * 4
-		v[base + 1], v[base + 2], v[base + 3], v[base + 4] = region.emoji, region.x, region.y, region.size
-		parts[#parts + 1] = table.concat({ region.emoji, region.x, region.y, region.size }, ":")
-	end
-	regions_values_key = table.concat(parts, "|")
-	return regions_values_key
-end
-
-local function on_pre_draw()
-	local input = get_desktop_chat_input()
-	if not input or TB_MENU_MAIN_ISOPEN == 1 or TB_MENU_SPECIAL_SCREEN_ISOPEN == 1 then
-		destroy_emoji_ui()
-		return
-	end
-
-	local key = get_input_key(input)
-	if key == input_key then
-		return
-	end
-
-	destroy_emoji_ui()
-	input_key = key
-	local scale = input.h / BASE_INPUT_HEIGHT
-	input_root = UIElement:new({ globalid = GLOBAL_ID, pos = { 0, 0 }, size = { WIN_W, WIN_H } })
-	-- Kept while the input is hidden, since the tooltips over emoji in chat still need it
-	if not input.visible then
-		return
-	end
-
-	if input.skin then
-		build_input_frame(input, scale)
-	end
-	build_picker_button(input, scale)
-end
-
----Puts a tooltip over each emoji in chat, rebuilt only when they move
-local function update_chat_tooltips()
-	---@type DesktopChatEmojiRegion[]
-	local regions = get_desktop_chat_emoji_regions() or NO_REGIONS
-	local key = get_regions_key(regions, input_root ~= nil and not picker)
-	if key == regions_key then
-		return
-	end
-
-	if tooltip_root then
-		tooltip_root:kill()
-		tooltip_root = nil
-	end
-	regions_key = key
-	if key == "" then
-		return
-	end
-
-	tooltip_root = UIElement:new({ globalid = GLOBAL_ID, pos = { 0, 0 }, size = { WIN_W, WIN_H } })
-	for _, region in ipairs(regions) do
-		local area = tooltip_root:addChild({ pos = { region.x, region.y }, size = { region.size, region.size } })
-		add_tooltip(area, emojis[region.emoji].code)
-	end
-end
-
-local function on_draw2d()
-	update_chat_tooltips()
-	if input_root then
-		UIElement.drawVisuals(GLOBAL_ID)
-	end
-end
-
-add_hook("pre_draw", HOOK_SET, on_pre_draw)
-add_hook("draw2d", HOOK_SET, on_draw2d)
-add_hook("resolution_changed", HOOK_SET, destroy_emoji_ui)
-add_hook("unload", HOOK_SET, destroy_emoji_ui)
+return ChatEmoji

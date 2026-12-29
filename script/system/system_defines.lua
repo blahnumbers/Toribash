@@ -3437,6 +3437,31 @@ function get_chat_tab_name(id) end
 ---@param id integer
 function close_chat_tab(id) end
 
+---@class ChatTabInfo
+---@field id integer 0 is the room's own tab
+---@field name string For a whisper, the other player's name
+---@field whisper boolean
+
+---Returns the chat tabs that are open
+---@return ChatTabInfo[]
+function get_chat_tabs() end
+
+---@class ClientCommandInfo
+---@field name string
+---@field alias string Short name, empty if there's none
+---@field usage string
+---@field online boolean
+---@field offline boolean
+
+---@class ClientChatCommands
+---@field commands ClientCommandInfo[]
+---@field rules { name: string, description: string }[] Game rules `/set` takes
+---@field options string[] Options `/option` takes
+
+---Returns every command that can be typed in chat, and what can follow some of them
+---@return ClientChatCommands
+function get_chat_commands() end
+
 ---Hides chat tabs
 function hide_chat_button() end
 
@@ -3597,6 +3622,8 @@ function remove_ignore_list(user, mode) end
 ---| "spec_select_player" #Called when clicking on a player while being a spectator in Multiplayer
 ---| "draw2d" #Main 2D graphics loop
 ---| "draw2d_under" #2D graphics drawn under the `draw2d` hook's and the currency balances. Called with a phase: `0` for 2D, `1` for viewports, `2` for 2D over those viewports
+---| "chat_open" #A key that opens the chat was pressed. Called with the text to start with, "/" or empty. While a script listens, the client leaves the whole chat to it
+---| "chat_close" #Escape was pressed. Return 1 to keep the main menu from opening
 ---| "draw3d" #Main 3D graphics loop
 ---| "play" #Part of the old Torishop, deprecated
 ---| "camera" #Main camera loop
