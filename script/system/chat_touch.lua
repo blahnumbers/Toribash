@@ -167,9 +167,16 @@ function TBHud:spawnChatTabButton(tab)
 		pos = { SAFE_X + 5, 5 },
 		size = { tabButton.size.h - 10, tabButton.size.h - 10 }
 	})
-	local playerInfo = PlayerInfo.Get(get_chat_tab_name(tab))
-	local tabName = playerInfo.username
-	TBMenu:showPlayerHeadAvatar(tabPlayerHeadHolder, tabName)
+	local tabName = get_chat_tab_name(tab)
+	if (ChatManager.GetTab(tab).isGlobal) then
+		tabPlayerHeadHolder:addChild({
+			bgImage = "../textures/menu/general/buttons/chat.tga",
+			imageColor = TB_MENU_DEFAULT_BG_COLOR
+		})
+	else
+		tabName = PlayerInfo.Get(tabName).username
+		TBMenu:showPlayerHeadAvatar(tabPlayerHeadHolder, tabName)
+	end
 
 	local tabLegend = tabButton:addChild({
 		pos = { SAFE_X + self.ChatTabWidth, 0 },
@@ -373,7 +380,7 @@ function TBHud:initChat()
 		end)
 	self.ChatTabItems.extendButton = extendTabsButton
 
-	local globalTabButton = self.ChatTabHolder:addChild({
+	local roomTabButton = self.ChatTabHolder:addChild({
 		pos = { 0, self.ChatTabWidth },
 		size = { self.ChatTabWidth + SAFE_X, self.ChatTabWidth },
 		interactive = true,
@@ -383,31 +390,31 @@ function TBHud:initChat()
 		imageHoverColor = TB_MENU_DEFAULT_BG_COLOR_TRANS,
 		imagePressedColor = TB_MENU_DEFAULT_BG_COLOR_TRANS
 	})
-	local globalTabButtonOutline = globalTabButton:addChild({
+	local roomTabButtonOutline = roomTabButton:addChild({
 		pos = { SAFE_X + 5, 5 },
-		size = { globalTabButton.size.h - 10, globalTabButton.size.h - 10 },
+		size = { roomTabButton.size.h - 10, roomTabButton.size.h - 10 },
 		bgColor = UICOLORWHITE,
 		shapeType = ROUNDED,
 		rounded = self.ChatTabWidth
 	})
-	globalTabButton:addChild({
-		pos = { SAFE_X + 5, 5 },
-		size = { globalTabButton.size.h - 10, globalTabButton.size.h - 10 },
-		bgImage = "../textures/menu/general/buttons/chatglobal.tga",
+	roomTabButton:addChild({
+		pos = { SAFE_X + 10, 10 },
+		size = { roomTabButton.size.h - 20, roomTabButton.size.h - 20 },
+		bgImage = TB_MENU_FRIENDS_BUTTON,
 		imageColor = TB_MENU_DEFAULT_BG_COLOR
 	})
-	local tabLegend = globalTabButton:addChild({
+	local tabLegend = roomTabButton:addChild({
 		pos = { SAFE_X + self.ChatTabWidth, 0 },
 		size = { self.ChatTabWidth * 3, self.ChatTabWidth }
 	})
-	tabLegend:addAdaptedText("Global Chat", nil, nil, 4, LEFTMID, 1)
+	tabLegend:addAdaptedText("Room Chat", nil, nil, 4, LEFTMID, 1)
 	tabLegend:hide(true)
-	globalTabButton.outline = globalTabButtonOutline
-	globalTabButton.legend = tabLegend
-	globalTabButton:addMouseUpHandler(function()
+	roomTabButton.outline = roomTabButtonOutline
+	roomTabButton.legend = tabLegend
+	roomTabButton:addMouseUpHandler(function()
 			self:switchChatTab(0)
 		end)
-	self.ChatTabItems[0] = globalTabButton
+	self.ChatTabItems[0] = roomTabButton
 
 	local botBarGradient = botBar:addChild({
 		pos = { -botBar.size.w - self.ChatTabWidth - SAFE_X, -botBar.size.h - 5 },

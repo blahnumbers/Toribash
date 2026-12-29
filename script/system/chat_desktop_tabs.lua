@@ -122,7 +122,7 @@ end
 function ChatDesktopTabs:spawnTab(tab, posX)
 	local isRoom = tab.id == 0
 	local isSelected = tab.id == ChatManager.ActiveTab
-	local username = isRoom and "" or PlayerInfo.Get(tab.name).username
+	local username = isRoom and "" or tab.isGlobal and tab.name or PlayerInfo.Get(tab.name).username
 	local size = self.TabSize
 
 	local tabButton = self.MainElement:addChild({
@@ -150,10 +150,12 @@ function ChatDesktopTabs:spawnTab(tab, posX)
 	local tabItem = { button = tabButton, badge = tabBadge, username = username, isActive = isSelected }
 	self.TabItems[tab.id] = tabItem
 
-	if (isRoom) then
+	if (isRoom or tab.isGlobal) then
+		-- Chat texture has a wider empty border
+		local iconShift = isRoom and 5 or 3
 		tabButton:addChild({
-			shift = { 5, 5 },
-			bgImage = TB_MENU_FRIENDS_BUTTON,
+			shift = { iconShift, iconShift },
+			bgImage = isRoom and TB_MENU_FRIENDS_BUTTON or "../textures/menu/general/buttons/chat.tga",
 			imageColor = isSelected and UICOLORWHITE or ChatDesktopTabs.GetShade(ICON_COLOR, 1, 0.7)
 		})
 	elseif (self.HasHead(username)) then
@@ -242,7 +244,7 @@ end
 function ChatDesktopTabs:checkHeads()
 	self.RequiresHeadsCheck = false
 	for id, tabItem in pairs(self.TabItems) do
-		if (id > 0 and tabItem.head == nil and self.HasHead(tabItem.username)) then
+		if (tabItem.head == nil and tabItem.username ~= "" and self.HasHead(tabItem.username)) then
 			self:reload()
 			return
 		end

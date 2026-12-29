@@ -15,7 +15,8 @@ require("system.playerinfo_manager")
 ---@class ChatTab
 ---@field id integer 0 is the room's own tab
 ---@field name string
----@field unread integer
+---@field unread integer Global chat only counts messages with the player's name
+---@field isGlobal boolean Whether it's the chat with players of all rooms
 
 ---@alias ChatEvent
 ---| "message" A message arrived, passed as the second argument
@@ -40,7 +41,7 @@ if (ChatManager == nil) then
 	---@field MaxLength integer Max size of a command in bytes
 	ChatManager = {
 		Lines = { [0] = {} },
-		Tabs = { { id = 0, name = "", unread = 0 } },
+		Tabs = { { id = 0, name = "", unread = 0, isGlobal = false } },
 		ActiveTab = 0,
 		History = {},
 		MaxLines = 1024,
@@ -55,6 +56,8 @@ end
 local ChatManagerInternal = {}
 
 local MAX_TABS = 8
+---How the client calls the tab of global chat
+local GLOBAL_TAB = "Global chat"
 ---Seconds between checks for tabs the client closed by itself, when leaving a room
 local TABS_REFRESH = 0.5
 ---Min seconds between two mention sounds
@@ -152,6 +155,14 @@ function ChatManager.GetTab(id)
 	return nil
 end
 
+---@param tab ChatTab
+---@param line ChatLine
+function ChatManagerInternal.CountUnread(tab, line)
+	if (not line.isOwn and (not tab.isGlobal or line.mentionStart)) then
+		tab.unread = tab.unread + 1
+	end
+end
+
 ---Updates the list of open tabs. Client clears the name of a tab when it's closed.
 function ChatManagerInternal.RefreshTabs()
 	tabsStale, tabsCheckedAt = false, os.clock_real()
@@ -166,14 +177,14 @@ function ChatManagerInternal.RefreshTabs()
 				tab, ChatManager.Lines[id] = nil, nil
 			end
 			if (not tab) then
-				tab, changed = { id = id, name = name, unread = 0 }, true
+				tab, changed = { id = id, name = name, unread = 0, isGlobal = name == GLOBAL_TAB }, true
 				for _, line in ipairs(id ~= ChatManager.ActiveTab and ChatManager.Lines[id] or {}) do
-					tab.unread = tab.unread + (line.isOwn and 0 or 1)
+					ChatManagerInternal.CountUnread(tab, line)
 				end
 			end
 			changed = changed or tab.name ~= name
 			tab.name = name
-			open[#open + 1] = tab
+			table.insert(open, tab.isGlobal and 2 or #open + 1, tab)
 		end
 	end
 	changed = changed or #open ~= #ChatManager.Tabs
@@ -256,7 +267,7 @@ function ChatManagerInternal.OnMessage(text, type, tab)
 			local line = { text = shown, nameEnd = nameEnd, type = type, tab = tab, clock = os.clock_real(),
 				isOwn = nameEnd > 0 and ChatManagerInternal.IsOwnName(shown:sub(1, nameEnd - 1)) }
 			-- Everything in a whisper is meant for the player already
-			if (tab == 0 and nameEnd > 0 and not line.isOwn and get_option("chatmentions") ~= 0) then
+			if ((tab == 0 or get_chat_tab_name(tab) == GLOBAL_TAB) and nameEnd > 0 and not line.isOwn and get_option("chatmentions") ~= 0) then
 				line.mentionStart, line.mentionEnd = ChatManagerInternal.FindOwnName(shown, nameEnd + 1)
 			end
 			local lines = ChatManager.Lines[tab]
@@ -270,8 +281,8 @@ function ChatManagerInternal.OnMessage(text, type, tab)
 			end
 			lines[#lines + 1] = line
 			local openTab = ChatManager.GetTab(tab)
-			if (openTab and tab ~= ChatManager.ActiveTab and not line.isOwn) then
-				openTab.unread = openTab.unread + 1
+			if (openTab and tab ~= ChatManager.ActiveTab) then
+				ChatManagerInternal.CountUnread(openTab, line)
 			end
 			if (line.mentionStart and line.clock - mentionSoundAt > MENTION_SOUND_DELAY) then
 				mentionSoundAt = line.clock
@@ -283,14 +294,15 @@ function ChatManagerInternal.OnMessage(text, type, tab)
 end
 
 ---Returns max length of the message in bytes. \
----Server ignores longer room messages and cuts longer whispers.
+---Server ignores longer room and global messages and cuts longer whispers.
 ---@param text string
 ---@return integer
 function ChatManager.GetMaxLength(text)
 	if (text:sub(1, 1) == "/") then
 		return ChatManager.MaxLength
 	end
-	return ChatManager.ActiveTab == 0 and 123 or 200
+	local tab = ChatManager.GetTab(ChatManager.ActiveTab)
+	return (ChatManager.ActiveTab == 0 or tab and tab.isGlobal) and 123 or 200
 end
 
 ---Cuts text to the length that can be sent
