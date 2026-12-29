@@ -861,7 +861,7 @@ local function onChatEvent(event, value)
 				TBHud:refreshChat()
 			end
 		else
-			if (value.tab ~= ChatManager.ActiveTab) then
+			if (value.tab ~= ChatManager.ActiveTab and not value.mentionStart) then
 				play_sound(67)
 			end
 			TBHud.RequiresChatRefresh = true

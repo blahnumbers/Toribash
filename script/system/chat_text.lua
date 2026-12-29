@@ -16,6 +16,7 @@ require("system.chat_emoji")
 ---@field plain string? Without any colors
 ---@field emoji ChatEmojiInfo?
 ---@field isName boolean? Part of the name of whoever said it
+---@field isMention boolean? The local player's name, said by somebody else
 ---@field link string? Where it leads
 
 ---@class ChatTextRow
@@ -83,13 +84,15 @@ function ChatTextInternal.SplitWords(line)
 	local function endWord()
 		if (wordStart) then
 			local word = text:sub(wordStart, position - 1)
-			words[#words + 1] = { text = word, link = ChatTextInternal.GetLink(word) }
+			words[#words + 1] = { text = word, link = ChatTextInternal.GetLink(word), isMention = wordStart == line.mentionStart or nil }
 			wordStart = nil
 		end
 	end
 	while (position <= #text) do
 		local character = text:sub(position, position)
-		if (position == line.nameEnd + 1) then
+		if (position == line.nameEnd + 1 or position - 1 == line.mentionEnd and wordStart == line.mentionStart) then
+			endWord()
+		elseif (position == line.mentionStart and not (wordStart and ChatTextInternal.GetLink(text:sub(wordStart, position - 1)))) then
 			endWord()
 		end
 		if (character == " ") then
@@ -162,7 +165,7 @@ function ChatText.Layout(line, style)
 	---@param force boolean? Even when it doesn't fit
 	---@return boolean fits
 	local function addText(text, word, force)
-		if (run and (run.isName ~= word.isName or run.link ~= word.link)) then
+		if (run and (run.isName ~= word.isName or run.isMention ~= word.isMention or run.link ~= word.link)) then
 			endRun()
 		end
 		local plain = text:gsub("[%^~]%d%d", ""):gsub("%%%d%d%d", "")
@@ -172,7 +175,7 @@ function ChatText.Layout(line, style)
 			return false
 		end
 		if (not run) then
-			run = { x = x, w = 0, text = color .. font, plain = "", isName = word.isName, link = word.link }
+			run = { x = x, w = 0, text = color .. font, plain = "", isName = word.isName, isMention = word.isMention, link = word.link }
 			row.runs[#row.runs + 1] = run
 		end
 		run.text, run.plain, run.w = run.text .. text, run.plain .. plain, width
@@ -269,6 +272,7 @@ end
 ---@param hoveredLink string?
 function ChatText.Draw(row, x, y, style, color, alpha, textColor, nameColor, hoveredLink)
 	alpha = alpha or 1
+	local showMention = row.line.mentionStart and get_option("chatmentions") ~= 0
 	for _, run in ipairs(row.runs) do
 		if (run.emoji) then
 			set_color(1, 1, 1, alpha)
@@ -279,6 +283,8 @@ function ChatText.Draw(row, x, y, style, color, alpha, textColor, nameColor, hov
 				own = ChatTextInternal.GetClientColor(LINK_HOVER_COLOR)
 			elseif (run.isName) then
 				own = nameColor
+			elseif (showMention and run.isMention) then
+				own = TB_MENU_DEFAULT_BG_COLOR
 			else
 				own = textColor
 			end

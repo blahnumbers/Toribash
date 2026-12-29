@@ -1497,6 +1497,14 @@ function Settings:getSettingsData(id)
 						hidden = get_option("chatnamecolor") == nil
 					},
 					{
+						name = TB_MENU_LOCALIZED.SETTINGSCHATMENTIONS or "Highlight mentions",
+						hint = TB_MENU_LOCALIZED.SETTINGSCHATMENTIONSHINT or "Your name stands out when somebody says it, with a sound",
+						type = TOGGLE,
+						systemname = "chatmentions",
+						val = { get_option("chatmentions") },
+						hidden = get_option("chatmentions") == nil
+					},
+					{
 						name = TB_MENU_LOCALIZED.SETTINGSPROFANITYFILTER,
 						type = TOGGLE,
 						systemname = "chatcensor",

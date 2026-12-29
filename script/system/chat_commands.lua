@@ -257,6 +257,7 @@ return {
 		chatbackgroundcolor = "color id of the box behind the chat, 0 = automatic",
 		chatcensor = "0 = off, 1 = profanity filter, 2 = hide system messages, 3 = both",
 		chatfocus = "clicks don't reach the fighters while you're typing",
+		chatmentions = "highlight your name in chat and play a sound",
 		chatnamecolor = "color id for player names in chat, 0 = default",
 		chattextcolor = "color id for chat text, 0 = default",
 		chattoggle = "key that switches between short and long chat",

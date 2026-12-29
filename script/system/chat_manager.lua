@@ -8,6 +8,8 @@ require("system.playerinfo_manager")
 ---@field tab integer
 ---@field clock number When it arrived
 ---@field isOwn boolean Whether it was sent by the local player
+---@field mentionStart integer? Where the local player's name is in `text`, when somebody else said it
+---@field mentionEnd integer?
 ---@field hasLink boolean? Set once it's laid out
 
 ---@class ChatTab
@@ -55,11 +57,15 @@ local ChatManagerInternal = {}
 local MAX_TABS = 8
 ---Seconds between checks for tabs the client closed by itself, when leaving a room
 local TABS_REFRESH = 0.5
+---Min seconds between two mention sounds
+local MENTION_SOUND_DELAY = 3
+local MENTION_SOUND = 67
 
 ---@type table<string, fun(event: ChatEvent, value: any)>
 local listeners = {}
 local tabsStale = true
 local tabsCheckedAt = -math.huge
+local mentionSoundAt = -math.huge
 ---How far back in what was typed before the input is, 0 for not at all
 local historyStep = 0
 
@@ -117,6 +123,22 @@ end
 ---@return boolean
 function ChatManagerInternal.IsOwnName(name)
 	return PlayerInfo.Get(name).username:lower() == PlayerInfo.Get().username:lower()
+end
+
+---Finds local player's name in the text as a whole word
+---@param text string
+---@param position integer Where to start looking
+---@return integer? first
+---@return integer? last
+function ChatManagerInternal.FindOwnName(text, position)
+	local name = PlayerInfo.Get().username:lower()
+	if (name == "") then
+		return nil
+	end
+	-- Codes are blanked and not removed so that positions stay the same
+	text = text:gsub("[%^~]%d%d", "   "):gsub("%%%d%d%d", "    "):lower()
+	local first = (" " .. text .. " "):find("[^%w_]" .. name:gsub("%p", "%%%0") .. "[^%w_]", position)
+	return first, first and first + #name - 1
 end
 
 ---@param id integer
@@ -233,6 +255,10 @@ function ChatManagerInternal.OnMessage(text, type, tab)
 			---@type ChatLine
 			local line = { text = shown, nameEnd = nameEnd, type = type, tab = tab, clock = os.clock_real(),
 				isOwn = nameEnd > 0 and ChatManagerInternal.IsOwnName(shown:sub(1, nameEnd - 1)) }
+			-- Everything in a whisper is meant for the player already
+			if (tab == 0 and nameEnd > 0 and not line.isOwn and get_option("chatmentions") ~= 0) then
+				line.mentionStart, line.mentionEnd = ChatManagerInternal.FindOwnName(shown, nameEnd + 1)
+			end
 			local lines = ChatManager.Lines[tab]
 			if (not lines) then
 				-- The client opens a whisper's tab just before its first message
@@ -246,6 +272,10 @@ function ChatManagerInternal.OnMessage(text, type, tab)
 			local openTab = ChatManager.GetTab(tab)
 			if (openTab and tab ~= ChatManager.ActiveTab and not line.isOwn) then
 				openTab.unread = openTab.unread + 1
+			end
+			if (line.mentionStart and line.clock - mentionSoundAt > MENTION_SOUND_DELAY) then
+				mentionSoundAt = line.clock
+				play_sound(MENTION_SOUND)
 			end
 			ChatManagerInternal.Notify("message", line)
 		end
