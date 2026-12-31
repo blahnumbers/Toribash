@@ -1471,9 +1471,11 @@ function Store:showInventoryItem(item)
 		else
 			addSetButton:addAdaptedText(false, TB_MENU_LOCALIZED.STOREITEMREMOVEFROMSET)
 			addSetButton:addMouseUpHandler(function()
-					Store:spawnInventoryUpdateWaiter(Store.ClearInventorySelectedItems)
+					local rejectConfirm = Store:spawnInventoryUpdateWaiter(StoreInternal.InventoryActions.RemoveSet, Store.ClearInventorySelectedItems)
 					local dialogMessage = TB_MENU_LOCALIZED.STOREDIALOGREMOVEFROMSET1 .. " " .. item.name .. (TB_MENU_LOCALIZED.STOREDIALOGREMOVEFROMSET2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGREMOVEFROMSET2 .. "?")
-					show_dialog_box(StoreInternal.InventoryActions.RemoveSet, dialogMessage, "0 " .. item.inventid)
+					if (not show_dialog_box(StoreInternal.InventoryActions.RemoveSet, dialogMessage, "0 " .. item.inventid)) then
+						rejectConfirm()
+					end
 				end)
 		end
 		buttonYPos = buttonYPos - buttonHeight * 1.2
@@ -1545,19 +1547,23 @@ function Store:showInventoryItem(item)
 		if (item.active) then
 			activateButton:addAdaptedText(false, TB_MENU_LOCALIZED.STOREITEMDEACTIVATE)
 			activateButton:addMouseUpHandler(function()
-					Store:spawnConfirmationWaiter(function()
+					local rejectConfirm = Store:spawnConfirmationWaiter(StoreInternal.InventoryActions.Deactivate, function()
 						item:deactivate()
 						Store:showInventory(TBMenu.CurrentSection, nil, Store.InventoryShowEmptySets)
 						update_tc_balance()
 					end)
-					show_dialog_box(StoreInternal.InventoryActions.Deactivate, TB_MENU_LOCALIZED.STOREDIALOGDEACTIVATE1 .. " " .. item.name .. (TB_MENU_LOCALIZED.STOREDIALOGDEACTIVATE2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGDEACTIVATE2 .. "?"), tostring(item.inventid))
+					if (not show_dialog_box(StoreInternal.InventoryActions.Deactivate, TB_MENU_LOCALIZED.STOREDIALOGDEACTIVATE1 .. " " .. item.name .. (TB_MENU_LOCALIZED.STOREDIALOGDEACTIVATE2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGDEACTIVATE2 .. "?"), tostring(item.inventid))) then
+						rejectConfirm()
+					end
 				end)
 		else
 			local itemToDeactivate = Store:getItemToDeactivate(item)
 			activateButton:addAdaptedText(false, TB_MENU_LOCALIZED.STOREITEMACTIVATE)
 			activateButton:addMouseUpHandler(function()
-					Store:spawnInventoryUpdateWaiter()
-					show_dialog_box(StoreInternal.InventoryActions.Activate, TB_MENU_LOCALIZED.STOREDIALOGACTIVATE1 .. " " .. item.name .. (TB_MENU_LOCALIZED.STOREDIALOGACTIVATE2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGACTIVATE2 .. "?") .. "\n" .. (itemToDeactivate and itemToDeactivate.name .. " " .. TB_MENU_LOCALIZED.STOREDIALOGITEMCONFLICTDEACTIVATE or TB_MENU_LOCALIZED.STOREDIALOGCONFLICTSDEACTIVATE), tostring(item.inventid))
+					local rejectConfirm = Store:spawnInventoryUpdateWaiter(StoreInternal.InventoryActions.Activate)
+					if (not show_dialog_box(StoreInternal.InventoryActions.Activate, TB_MENU_LOCALIZED.STOREDIALOGACTIVATE1 .. " " .. item.name .. (TB_MENU_LOCALIZED.STOREDIALOGACTIVATE2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGACTIVATE2 .. "?") .. "\n" .. (itemToDeactivate and itemToDeactivate.name .. " " .. TB_MENU_LOCALIZED.STOREDIALOGITEMCONFLICTDEACTIVATE or TB_MENU_LOCALIZED.STOREDIALOGCONFLICTSDEACTIVATE), tostring(item.inventid))) then
+						rejectConfirm()
+					end
 				end)
 		end
 	elseif (item.unpackable) then
@@ -1573,8 +1579,10 @@ function Store:showInventoryItem(item)
 		})
 		unpackButton:addAdaptedText(false, TB_MENU_LOCALIZED.STOREITEMUNPACK)
 		unpackButton:addMouseUpHandler(function()
-				Store:spawnInventoryUpdateWaiter()
-				show_dialog_box(StoreInternal.InventoryActions.Unpack, TB_MENU_LOCALIZED.STOREDIALOGUNPACK1 .. " " .. item.name .. (TB_MENU_LOCALIZED.STOREDIALOGUNPACK2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGUNPACK2 .. "?") .. "\n" .. TB_MENU_LOCALIZED.STOREDIALOGUNPACKINFO, tostring(item.inventid))
+				local rejectConfirm = Store:spawnInventoryUpdateWaiter(StoreInternal.InventoryActions.Unpack)
+				if (not show_dialog_box(StoreInternal.InventoryActions.Unpack, TB_MENU_LOCALIZED.STOREDIALOGUNPACK1 .. " " .. item.name .. (TB_MENU_LOCALIZED.STOREDIALOGUNPACK2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGUNPACK2 .. "?") .. "\n" .. TB_MENU_LOCALIZED.STOREDIALOGUNPACKINFO, tostring(item.inventid))) then
+					rejectConfirm()
+				end
 			end)
 	end
 end
@@ -1642,8 +1650,10 @@ function Store:showInventoryItemsChangeLevel(items)
 		table.insert(currentUpgradesList, {
 			text = levelName,
 			action = function()
-				Store:spawnInventoryUpdateWaiter(overlay.btnUp)
-				show_dialog_box(StoreInternal.InventoryActions.Upgrade, TB_MENU_LOCALIZED.STOREDIALOGCHANGELEVEL1 .. " " .. levelName .. " " .. TB_MENU_LOCALIZED.STOREDIALOGCHANGELEVELMULTIPLE, table.implode(invidsList, ";") .. ";0;" .. i)
+				local rejectConfirm = Store:spawnInventoryUpdateWaiter(StoreInternal.InventoryActions.Upgrade, overlay.btnUp)
+				if (not show_dialog_box(StoreInternal.InventoryActions.Upgrade, TB_MENU_LOCALIZED.STOREDIALOGCHANGELEVEL1 .. " " .. levelName .. " " .. TB_MENU_LOCALIZED.STOREDIALOGCHANGELEVELMULTIPLE, table.implode(invidsList, ";") .. ";0;" .. i)) then
+					rejectConfirm()
+				end
 			end,
 			selected = i == currentLevel
 		})
@@ -1899,11 +1909,13 @@ function Store:showInventoryItemCustomize(item)
 				})
 				TBMenu:displayLoadingMark(uploadInProgress, TB_MENU_LOCALIZED.MESSAGEPLEASEWAIT)
 				Request:queue(function()
-					Store:spawnConfirmationWaiter(nil, function()
+					local rejectConfirm = Store:spawnConfirmationWaiter(StoreInternal.InventoryActions.TextureReset, nil, function()
 						Request:finalize("inventory_tex" .. item.inventid .. "_reset")
 						uploadInProgress:kill()
 					end)
-					show_dialog_box(StoreInternal.InventoryActions.TextureReset, TB_MENU_LOCALIZED.INVENTORYTEXTURERESETCONFIRM, tostring(item.inventid), true)
+					if (not show_dialog_box(StoreInternal.InventoryActions.TextureReset, TB_MENU_LOCALIZED.INVENTORYTEXTURERESETCONFIRM, tostring(item.inventid), true)) then
+						rejectConfirm()
+					end
 				end, "inventory_tex" .. item.inventid .. "_reset", function()
 					uploadInProgress:kill()
 					customizeItemTexture(true)
@@ -1964,8 +1976,10 @@ function Store:showInventoryItemCustomize(item)
 					setUpgradeButton:activate()
 				end
 			setUpgradeButton:addMouseUpHandler(function()
-					Store:spawnInventoryUpdateWaiter(overlay.btnUp)
-					show_dialog_box(StoreInternal.InventoryActions.Upgrade, TB_MENU_LOCALIZED.STOREDIALOGCHANGELEVEL1 .. " " .. targetLevel .. " " .. TB_MENU_LOCALIZED.STOREDIALOGCHANGELEVEL2 .. " " .. item.name .. "?", item.inventid .. ";0;" .. targetLevel)
+					local rejectConfirm = Store:spawnInventoryUpdateWaiter(StoreInternal.InventoryActions.Upgrade, overlay.btnUp)
+					if (not show_dialog_box(StoreInternal.InventoryActions.Upgrade, TB_MENU_LOCALIZED.STOREDIALOGCHANGELEVEL1 .. " " .. targetLevel .. " " .. TB_MENU_LOCALIZED.STOREDIALOGCHANGELEVEL2 .. " " .. item.name .. "?", item.inventid .. ";0;" .. targetLevel)) then
+						rejectConfirm()
+					end
 				end)
 			shiftY = shiftY + upgradesDropdownHolder.shift.y + upgradesDropdownHolder.size.h + 20
 		end
@@ -1987,8 +2001,10 @@ function Store:showInventoryItemCustomize(item)
 			}, true)
 			upgradeLevelButton:addAdaptedText(false, TB_MENU_LOCALIZED.STOREITEMUPGRADEFOR .. " " .. (item.upgrade_price > 0 and (item.upgrade_price .. " TC") or TB_MENU_LOCALIZED.STOREITEMUPGRADEPRICEFREE))
 			upgradeLevelButton:addMouseUpHandler(function()
-					Store:spawnInventoryUpdateWaiter(overlay.btnUp)
-					show_dialog_box(StoreInternal.InventoryActions.Upgrade, TB_MENU_LOCALIZED.STOREDIALOGUPGRADE1 .. "\n" .. item.name .. " ".. TB_MENU_LOCALIZED.STOREDIALOGUPGRADE2 .. " " .. (item.upgrade_level + 1) .. "?", item.inventid .. ";" .. item.upgrade_price .. ";0")
+					local rejectConfirm = Store:spawnInventoryUpdateWaiter(StoreInternal.InventoryActions.Upgrade, overlay.btnUp)
+					if (not show_dialog_box(StoreInternal.InventoryActions.Upgrade, TB_MENU_LOCALIZED.STOREDIALOGUPGRADE1 .. "\n" .. item.name .. " ".. TB_MENU_LOCALIZED.STOREDIALOGUPGRADE2 .. " " .. (item.upgrade_level + 1) .. "?", item.inventid .. ";" .. item.upgrade_price .. ";0")) then
+						rejectConfirm()
+					end
 				end)
 			if (item.upgrade_games > item.games_played) then
 				upgradeLevelButton:deactivate(true)
@@ -2138,12 +2154,14 @@ function Store:showInventoryItemCustomize(item)
 						})
 						TBMenu:displayLoadingMark(requestInProgress, TB_MENU_LOCALIZED.MESSAGEPLEASEWAIT)
 						Request:queue(function()
-							Store:spawnConfirmationWaiter(nil, function() requestInProgress:kill() Request:finalize("inventory_fuse_effect") end)
+							local rejectConfirm = Store:spawnConfirmationWaiter(StoreInternal.InventoryActions.EffectUpgrade, nil, function() requestInProgress:kill() Request:finalize("inventory_fuse_effect") end)
 							local payload = ""
 							for i, v in pairs(effectUpdateRequirements.chosenEffects) do
 								payload = payload .. item.inventid .. ";" .. v .. ";" .. effectUpdateRequirements.upgradePrice[i] .. "|"
 							end
-							show_dialog_box(StoreInternal.InventoryActions.EffectUpgrade, TB_MENU_LOCALIZED.INVENTORYSETEFFECTCONFIRM .. " " .. item.name .. "?\n" .. TB_MENU_LOCALIZED.INVENTORYSETEFFECTNOTICE, payload, true)
+							if (not show_dialog_box(StoreInternal.InventoryActions.EffectUpgrade, TB_MENU_LOCALIZED.INVENTORYSETEFFECTCONFIRM .. " " .. item.name .. "?\n" .. TB_MENU_LOCALIZED.INVENTORYSETEFFECTNOTICE, payload, true)) then
+								rejectConfirm()
+							end
 						end, "inventory_fuse_effect", function()
 							requestInProgress:kill()
 							customizeItemEffect()
@@ -2229,9 +2247,11 @@ function Store:showInventoryItemCustomize(item)
 					fuseEffectButton:addAdaptedText(false, TB_MENU_LOCALIZED.STOREFUSEEFFECTFOR .. " " .. ((not generalInfo.fuseCostOverride and generalInfo.fuseCost > 0) and ((generalInfo.fuseCost / 1000) .. "K " .. TB_MENU_LOCALIZED.WORDTC) or TB_MENU_LOCALIZED.STOREITEMUPGRADEPRICEFREE))
 				end
 				fuseEffectButton:addMouseUpHandler(function()
-						Store:spawnInventoryUpdateWaiter(overlay.btnUp)
+						local rejectConfirm = Store:spawnInventoryUpdateWaiter(StoreInternal.InventoryActions.EffectFuse, overlay.btnUp)
 						local fuseCost = generalInfo.fuseCostOverride and 0 or generalInfo.fuseCost
-						show_dialog_box(StoreInternal.InventoryActions.EffectFuse, TB_MENU_LOCALIZED.INVENTORYFUSECONFIRM1 .. " " .. selectedEffect.name .. " " .. TB_MENU_LOCALIZED.INVENTORYFUSECONFIRM2 .. " " .. item.name .. "?\n" .. TB_MENU_LOCALIZED.INVENTORYFUSECONFIRMPRICE .. " " .. fuseCost .. " " .. TB_MENU_LOCALIZED.WORDTORICREDITS .. ".\n\n^09" .. TB_MENU_LOCALIZED.INVENTORYFUSECONFIRMINFO, item.inventid .. ";" .. selectedEffect.inventid .. ";" .. fuseCost)
+						if (not show_dialog_box(StoreInternal.InventoryActions.EffectFuse, TB_MENU_LOCALIZED.INVENTORYFUSECONFIRM1 .. " " .. selectedEffect.name .. " " .. TB_MENU_LOCALIZED.INVENTORYFUSECONFIRM2 .. " " .. item.name .. "?\n" .. TB_MENU_LOCALIZED.INVENTORYFUSECONFIRMPRICE .. " " .. fuseCost .. " " .. TB_MENU_LOCALIZED.WORDTORICREDITS .. ".\n\n^09" .. TB_MENU_LOCALIZED.INVENTORYFUSECONFIRMINFO, item.inventid .. ";" .. selectedEffect.inventid .. ";" .. fuseCost)) then
+							rejectConfirm()
+						end
 					end)
 				shiftY = shiftY + fuseEffectDropdownHolder.size.h + 20
 				availableEffectsDropdown[1].action()
@@ -2254,8 +2274,10 @@ function Store:showInventoryItemCustomize(item)
 				}, true)
 				purgeEffectsButton:addAdaptedText(false, TB_MENU_LOCALIZED.STOREPURGEEFFECT)
 				purgeEffectsButton:addMouseUpHandler(function()
-						Store:spawnInventoryUpdateWaiter(overlay.btnUp)
-						show_dialog_box(StoreInternal.InventoryActions.EffectPurge, TB_MENU_LOCALIZED.INVENTORYPURGEEFFECTCONFIRM .. " ^16" .. item.name .. "?\n\n^09" .. TB_MENU_LOCALIZED.CONFIRMACTIONCANNOTBEUNDONE, tostring(item.inventid))
+						local rejectConfirm = Store:spawnInventoryUpdateWaiter(StoreInternal.InventoryActions.EffectPurge, overlay.btnUp)
+						if (not show_dialog_box(StoreInternal.InventoryActions.EffectPurge, TB_MENU_LOCALIZED.INVENTORYPURGEEFFECTCONFIRM .. " ^16" .. item.name .. "?\n\n^09" .. TB_MENU_LOCALIZED.CONFIRMACTIONCANNOTBEUNDONE, tostring(item.inventid))) then
+							rejectConfirm()
+						end
 					end)
 			end
 		end
@@ -2342,25 +2364,54 @@ end
 ---Spawns a generic built-in confirmation prompt waiter
 ---@param confirmAction function?
 ---@param cancelAction function?
-function Store:spawnConfirmationWaiter(confirmAction, cancelAction)
+function Store:spawnConfirmationWaiter(actionIndex, confirmAction, cancelAction)
 	local overlay = TBMenu:spawnWindowOverlay()
-	overlay:addMouseMoveHandler(function(x)
-		---Kill overlay first, then do anything else
-		overlay:kill()
-		if (x > WIN_W / 2) then
-			if (confirmAction) then
-				confirmAction()
-			end
-		elseif (cancelAction) then
+	Store._confirmWaiterSeq = (Store._confirmWaiterSeq or 0) + 1
+	local hookName = "store_confirm_waiter_" .. tostring(Store._confirmWaiterSeq)
+	-- Runs the cancel path: used when the dialog is refused (another box
+	-- is already open) so waiters cannot stall a request or hang around.
+	local function reject()
+		remove_hook("confirm_box_result", hookName)
+		if (not overlay.destroyed) then
+			overlay:kill()
+		end
+		if (cancelAction) then
 			cancelAction()
 		end
-	end)
+	end
+	add_hook("confirm_box_result", hookName, function(action, accepted)
+			if (action ~= actionIndex) then return end
+			remove_hook("confirm_box_result", hookName)
+			if (not overlay.destroyed) then
+				overlay:kill()
+			end
+			if (accepted) then
+				if (confirmAction) then
+					confirmAction()
+				end
+			elseif (cancelAction) then
+				cancelAction()
+			end
+		end)
+	-- spawnWindowOverlay installs its own killAction (resets
+	-- UIScrollbarIgnore/TB_MENU_POPUPS_DISABLED, restores the user bar):
+	-- keep it and call it from ours instead of replacing it.
+	local originalKillAction = overlay.killAction
+	overlay.killAction = function()
+		remove_hook("confirm_box_result", hookName)
+		if (type(originalKillAction) == "function") then
+			originalKillAction()
+		end
+	end
+	return reject
 end
 
 ---Spawns a generic inventory updater waiter to use with built-in confirmation prompts
+---@param actionIndex integer Confirmation box action id
 ---@param confirmAction function?
-function Store:spawnInventoryUpdateWaiter(confirmAction)
-	Store:spawnConfirmationWaiter(function()
+---@return function reject Runs the cancel path (dialog refused)
+function Store:spawnInventoryUpdateWaiter(actionIndex, confirmAction)
+	return Store:spawnConfirmationWaiter(actionIndex, function()
 			Store.InventoryListShift[1] = 0
 			update_tc_balance()
 			if (TB_MENU_MAIN_ISOPEN == 1 and TB_MENU_SPECIAL_SCREEN_ISOPEN == 1) then
@@ -2429,16 +2480,20 @@ function Store:showSetSelection(item)
 			rounded = 4
 		})
 		elementButton:addMouseUpHandler(function()
-				Store:spawnInventoryUpdateWaiter(function() overlay.btnUp() Store.ClearInventorySelectedItems() end)
+				local rejectConfirm = Store:spawnInventoryUpdateWaiter(StoreInternal.InventoryActions.AddSet, function() overlay.btnUp() Store.ClearInventorySelectedItems() end)
 				if (item) then
-					show_dialog_box(StoreInternal.InventoryActions.AddSet, TB_MENU_LOCALIZED.STOREDIALOGADDTOSET1 .. " " .. item.name .. " " .. TB_MENU_LOCALIZED.STOREDIALOGADDTOSET2 .. "?", v.inventid .. " " .. item.inventid)
+					if (not show_dialog_box(StoreInternal.InventoryActions.AddSet, TB_MENU_LOCALIZED.STOREDIALOGADDTOSET1 .. " " .. item.name .. " " .. TB_MENU_LOCALIZED.STOREDIALOGADDTOSET2 .. "?", v.inventid .. " " .. item.inventid)) then
+						rejectConfirm()
+					end
 				else
 					local inventidStr = ""
 					for _, v in pairs(Store.InventorySelectedItems) do
 						inventidStr = inventidStr == "" and tostring(v.inventid) or inventidStr .. ";" .. v.inventid
 					end
 					local itemsStr = #Store.InventorySelectedItems == 1 and Store.InventorySelectedItems[1].name or #Store.InventorySelectedItems .. " " .. TB_MENU_LOCALIZED.STOREITEMS
-					show_dialog_box(StoreInternal.InventoryActions.AddSet, TB_MENU_LOCALIZED.STOREDIALOGADDTOSET1 .. " " .. itemsStr .. " " .. TB_MENU_LOCALIZED.STOREDIALOGADDTOSET2 .. "?", v.inventid .. " " .. inventidStr)
+					if (not show_dialog_box(StoreInternal.InventoryActions.AddSet, TB_MENU_LOCALIZED.STOREDIALOGADDTOSET1 .. " " .. itemsStr .. " " .. TB_MENU_LOCALIZED.STOREDIALOGADDTOSET2 .. "?", v.inventid .. " " .. inventidStr)) then
+						rejectConfirm()
+					end
 				end
 			end)
 		elementButton:addChild({
@@ -2550,12 +2605,14 @@ function Store:showSelectionControls()
 		}, true)
 		removeSetButton:addAdaptedText(TB_MENU_LOCALIZED.STOREITEMREMOVEFROMSET)
 		removeSetButton:addMouseUpHandler(function()
-				Store:spawnInventoryUpdateWaiter(Store.ClearInventorySelectedItems)
+				local rejectConfirm = Store:spawnInventoryUpdateWaiter(StoreInternal.InventoryActions.RemoveSet, Store.ClearInventorySelectedItems)
 				local inventidStr = ""
 				for _, v in pairs(Store.InventorySelectedItems) do
 					inventidStr = inventidStr == "" and tostring(v.inventid) or inventidStr .. ";" .. v.inventid
 				end
-				show_dialog_box(StoreInternal.InventoryActions.RemoveSet, TB_MENU_LOCALIZED.STOREDIALOGREMOVEFROMSET1 .. " " .. itemsStr .. " " .. TB_MENU_LOCALIZED.STOREDIALOGREMOVEFROMSET2 .. "?", "0 " .. inventidStr)
+				if (not show_dialog_box(StoreInternal.InventoryActions.RemoveSet, TB_MENU_LOCALIZED.STOREDIALOGREMOVEFROMSET1 .. " " .. itemsStr .. " " .. TB_MENU_LOCALIZED.STOREDIALOGREMOVEFROMSET2 .. "?", "0 " .. inventidStr)) then
+					rejectConfirm()
+				end
 			end)
 		buttonYPos = buttonYPos - buttonHeight * 1.2
 	end
@@ -2619,7 +2676,7 @@ function Store:showSelectionControls()
 		}, true)
 		deactivateButton:addAdaptedText(TB_MENU_LOCALIZED.STOREITEMDEACTIVATE)
 		deactivateButton:addMouseUpHandler(function()
-				Store:spawnConfirmationWaiter(function()
+				local rejectConfirm = Store:spawnConfirmationWaiter(StoreInternal.InventoryActions.Deactivate, function()
 					for _, v in pairs(Store.InventorySelectedItems) do
 						v:deactivate()
 					end
@@ -2631,7 +2688,9 @@ function Store:showSelectionControls()
 				for _, v in pairs(Store.InventorySelectedItems) do
 					inventidStr = inventidStr == "" and tostring(v.inventid) or inventidStr .. ";" .. v.inventid
 				end
-				show_dialog_box(StoreInternal.InventoryActions.Deactivate, TB_MENU_LOCALIZED.STOREDIALOGDEACTIVATE1 .. " " .. itemsStr .. (TB_MENU_LOCALIZED.STOREDIALOGDEACTIVATE2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGDEACTIVATE2 .. "?"), inventidStr)
+				if (not show_dialog_box(StoreInternal.InventoryActions.Deactivate, TB_MENU_LOCALIZED.STOREDIALOGDEACTIVATE1 .. " " .. itemsStr .. (TB_MENU_LOCALIZED.STOREDIALOGDEACTIVATE2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGDEACTIVATE2 .. "?"), inventidStr)) then
+					rejectConfirm()
+				end
 			end)
 		buttonYPos = buttonYPos - buttonHeight * 1.2
 	end
@@ -2647,12 +2706,14 @@ function Store:showSelectionControls()
 		}, true)
 		activateButton:addAdaptedText(TB_MENU_LOCALIZED.STOREITEMACTIVATE)
 		activateButton:addMouseUpHandler(function()
-				Store:spawnInventoryUpdateWaiter()
+				local rejectConfirm = Store:spawnInventoryUpdateWaiter(StoreInternal.InventoryActions.Activate)
 				local inventidStr = ""
 				for _, v in pairs(Store.InventorySelectedItems) do
 					inventidStr = inventidStr == "" and tostring(v.inventid) or inventidStr .. ";" .. v.inventid
 				end
-				show_dialog_box(StoreInternal.InventoryActions.Activate, TB_MENU_LOCALIZED.STOREDIALOGACTIVATE1 .. " " .. itemsStr .. (TB_MENU_LOCALIZED.STOREDIALOGACTIVATE2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGACTIVATE2 .. "?") .. "\n" .. TB_MENU_LOCALIZED.STOREDIALOGCONFLICTSDEACTIVATE, inventidStr)
+				if (not show_dialog_box(StoreInternal.InventoryActions.Activate, TB_MENU_LOCALIZED.STOREDIALOGACTIVATE1 .. " " .. itemsStr .. (TB_MENU_LOCALIZED.STOREDIALOGACTIVATE2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGACTIVATE2 .. "?") .. "\n" .. TB_MENU_LOCALIZED.STOREDIALOGCONFLICTSDEACTIVATE, inventidStr)) then
+					rejectConfirm()
+				end
 			end)
 	end
 end
@@ -3037,15 +3098,19 @@ function Store:showInventoryPage(inventoryItems, page, mode, title, pageid, item
 			activateText:addAdaptedText(true, matchingItems[i].active and TB_MENU_LOCALIZED.STOREITEMDEACTIVATE or TB_MENU_LOCALIZED.STOREITEMACTIVATE)
 			activateButton:addMouseUpHandler(function()
 					if (matchingItems[i].active) then
-						Store:spawnConfirmationWaiter(function()
+						local rejectConfirm = Store:spawnConfirmationWaiter(StoreInternal.InventoryActions.Deactivate, function()
 							matchingItems[i]:deactivate()
 							Store:showInventory(TBMenu.CurrentSection, nil, Store.InventoryShowEmptySets)
 							update_tc_balance()
 						end)
-						show_dialog_box(StoreInternal.InventoryActions.Deactivate, TB_MENU_LOCALIZED.STOREDIALOGDEACTIVATE1 .. " " .. matchingItems[i].name .. (TB_MENU_LOCALIZED.STOREDIALOGDEACTIVATE2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGDEACTIVATE2 .. "?"), tostring(matchingItems[i].inventid))
+						if (not show_dialog_box(StoreInternal.InventoryActions.Deactivate, TB_MENU_LOCALIZED.STOREDIALOGDEACTIVATE1 .. " " .. matchingItems[i].name .. (TB_MENU_LOCALIZED.STOREDIALOGDEACTIVATE2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGDEACTIVATE2 .. "?"), tostring(matchingItems[i].inventid))) then
+							rejectConfirm()
+						end
 					else
-						Store:spawnInventoryUpdateWaiter()
-						show_dialog_box(StoreInternal.InventoryActions.Activate, TB_MENU_LOCALIZED.STOREDIALOGACTIVATE1 .. " " .. matchingItems[i].name .. (TB_MENU_LOCALIZED.STOREDIALOGACTIVATE2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGACTIVATE2 .. "?"), tostring(matchingItems[i].inventid))
+						local rejectConfirm = Store:spawnInventoryUpdateWaiter(StoreInternal.InventoryActions.Activate)
+						if (not show_dialog_box(StoreInternal.InventoryActions.Activate, TB_MENU_LOCALIZED.STOREDIALOGACTIVATE1 .. " " .. matchingItems[i].name .. (TB_MENU_LOCALIZED.STOREDIALOGACTIVATE2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGACTIVATE2 .. "?"), tostring(matchingItems[i].inventid))) then
+							rejectConfirm()
+						end
 					end
 				end)
 			lShift = lShift + buttonWidth + 5
@@ -3064,8 +3129,10 @@ function Store:showInventoryPage(inventoryItems, page, mode, title, pageid, item
 			local unpackText = unpackButton:addChild({ shift = { 10, 5 }})
 			unpackText:addAdaptedText(true, TB_MENU_LOCALIZED.STOREITEMUNPACK)
 			unpackButton:addMouseUpHandler(function()
-					Store:spawnInventoryUpdateWaiter()
-					show_dialog_box(StoreInternal.InventoryActions.Unpack, TB_MENU_LOCALIZED.STOREDIALOGUNPACK1 .. " " .. matchingItems[i].name .. (TB_MENU_LOCALIZED.STOREDIALOGUNPACK2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGUNPACK2 .. "?") .. "\n" .. TB_MENU_LOCALIZED.STOREDIALOGUNPACKINFO, tostring(matchingItems[i].inventid))
+					local rejectConfirm = Store:spawnInventoryUpdateWaiter(StoreInternal.InventoryActions.Unpack)
+					if (not show_dialog_box(StoreInternal.InventoryActions.Unpack, TB_MENU_LOCALIZED.STOREDIALOGUNPACK1 .. " " .. matchingItems[i].name .. (TB_MENU_LOCALIZED.STOREDIALOGUNPACK2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGUNPACK2 .. "?") .. "\n" .. TB_MENU_LOCALIZED.STOREDIALOGUNPACKINFO, tostring(matchingItems[i].inventid))) then
+						rejectConfirm()
+					end
 				end)
 			lShift = lShift + buttonWidth + 5
 		end
@@ -4859,28 +4926,73 @@ end
 ---@param item StoreItem
 ---@param mode StorePurchaseMode
 function Store:buyItem(item, mode)
-	local overlay = TBMenu:spawnWindowOverlay()
-	local purchasing = overlay:addChild({
-		pos = { overlay.size.w / 7 * 2, overlay.size.h / 2 - 75 },
-		size = { overlay.size.w / 7 * 3, 150 },
-		bgColor = TB_MENU_DEFAULT_BG_COLOR,
-		shapeType = ROUNDED,
-		rounded = 4
-	})
-	purchasing:addAdaptedText(false, TB_MENU_LOCALIZED.STOREPURCHASINGITEM)
+	-- One purchase at a time: ignore further clicks while one is pending
+	-- (its box open or its answer still coming). Two pending purchases
+	-- would share the result hook and the second could never be released.
+	if (Store._purchasePending) then return end
 
-	Request:queue(function()
-			if (mode == MODE_TC) then
-				buy_tc(item.itemid .. ":" .. item.now_tc_price)
+	local isTc = mode == MODE_TC
+	local price = isTc and item.now_tc_price or item.now_usd_price
+	local balance = isTc and TB_MENU_PLAYER_INFO.data.tc or TB_MENU_PLAYER_INFO.data.st
+	local message = TB_MENU_LOCALIZED.STOREPURCHASECONFIRM .. " " .. item.itemname .. " " .. TB_MENU_LOCALIZED.STOREPURCHASEFOR .. " " .. numberFormat(price) .. " " .. (isTc and TB_MENU_LOCALIZED.WORDTORICREDITS or TB_MENU_LOCALIZED.WORDSHIAITOKENS) .. "?\n" .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT1 .. " " .. numberFormat(balance - price) .. " " .. (isTc and "TC" or "ST") .. " " .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT2
+
+	-- buy_tc/buy_st open the engine box and post nothing yet. Only touch
+	-- the request queue after the player pressed OK and the purchase was
+	-- actually sent, so no unrelated network answer can be mistaken for
+	-- this purchase's answer while the box is open (and the queue does
+	-- not stand still while the player is thinking).
+	local shown
+	if (isTc) then
+		shown = buy_tc(item.itemid .. ":" .. price, message)
+	else
+		shown = buy_st(item.itemid .. ":" .. price, message)
+	end
+	if (not shown) then
+		TBMenu:showStatusMessage(TB_MENU_LOCALIZED.STOREPURCHASESERVERERROR)
+		return
+	end
+
+	Store._purchasePending = true
+	local overlay = nil
+	local function killOverlay()
+		if (overlay ~= nil and not overlay.destroyed) then
+			overlay:kill()
+			overlay = nil
+		end
+	end
+	-- The box reports busy/send failures as a reason string on this hook
+	-- (third argument), so only this purchase ever sees its own error -
+	-- never the global network_error, which would fail other requests.
+	add_hook("confirm_box_result", "torishop_purchase_confirm", function(actionIndex, accepted, reason)
+			if (actionIndex ~= 400) then return end
+			remove_hook("confirm_box_result", "torishop_purchase_confirm")
+			if (accepted) then
+				overlay = TBMenu:spawnWindowOverlay()
+				local purchasing = overlay:addChild({
+					pos = { overlay.size.w / 7 * 2, overlay.size.h / 2 - 75 },
+					size = { overlay.size.w / 7 * 3, 150 },
+					bgColor = TB_MENU_DEFAULT_BG_COLOR,
+					shapeType = ROUNDED,
+					rounded = 4
+				})
+				purchasing:addAdaptedText(false, TB_MENU_LOCALIZED.STOREPURCHASINGITEM)
+				-- Only now listen for this purchase's own answer.
+				Request:new("torishop_purchase", function()
+						Store._purchasePending = false
+						killOverlay()
+						Store:showPostPurchaseScreen(item)
+					end, function()
+						Store._purchasePending = false
+						killOverlay()
+						TBMenu:showStatusMessage(TB_MENU_LOCALIZED.STOREPURCHASESERVERERROR)
+					end)
 			else
-				buy_st(item.itemid .. ":" .. item.now_usd_price)
+				Store._purchasePending = false
+				killOverlay()
+				if (reason ~= nil) then
+					TBMenu:showStatusMessage(reason)
+				end
 			end
-		end, "torishop_purchase", function()
-			overlay:kill()
-			Store:showPostPurchaseScreen(item)
-		end, function()
-			overlay:kill()
-			TBMenu:showStatusMessage(TB_MENU_LOCALIZED.STOREPURCHASESERVERERROR)
 		end)
 end
 
@@ -4915,8 +5027,10 @@ function Store:showPostPurchaseScreen(item, forceRefreshItem)
 						update_tc_balance()
 						download_inventory()
 						if (#item.contents > 0) then
-							Store:spawnInventoryUpdateWaiter()
-							show_dialog_box(StoreInternal.InventoryActions.Unpack, TB_MENU_LOCALIZED.STOREPURCHASECONGRATULATIONSRECEIVED .. " " .. item.itemname .. "!\n\n" .. TB_MENU_LOCALIZED.STOREDIALOGUNPACKPURCHASE1 .. " " .. item.itemname .. (TB_MENU_LOCALIZED.STOREDIALOGUNPACKPURCHASE2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGUNPACKPURCHASE2 .. "?") .. "\n" .. TB_MENU_LOCALIZED.STOREDIALOGUNPACKINFO, invid)
+							local rejectConfirm = Store:spawnInventoryUpdateWaiter(StoreInternal.InventoryActions.Unpack)
+							if (not show_dialog_box(StoreInternal.InventoryActions.Unpack, TB_MENU_LOCALIZED.STOREPURCHASECONGRATULATIONSRECEIVED .. " " .. item.itemname .. "!\n\n" .. TB_MENU_LOCALIZED.STOREDIALOGUNPACKPURCHASE1 .. " " .. item.itemname .. (TB_MENU_LOCALIZED.STOREDIALOGUNPACKPURCHASE2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGUNPACKPURCHASE2 .. "?") .. "\n" .. TB_MENU_LOCALIZED.STOREDIALOGUNPACKINFO, invid)) then
+								rejectConfirm()
+							end
 						elseif (item.ingame) then
 							if (in_array(item.catid, StoreInternal.Categories.Colors)) then
 								Request:queue(function() check_color_achievement(item.colorid) end, "checkColorAchievements")
@@ -4937,14 +5051,18 @@ function Store:showPostPurchaseScreen(item, forceRefreshItem)
 		update_tc_balance()
 		download_inventory()
 		if (#item.contents > 0) then
-			Store:spawnInventoryUpdateWaiter()
-			show_dialog_box(StoreInternal.InventoryActions.Unpack, TB_MENU_LOCALIZED.STOREPURCHASECONGRATULATIONS .. "\n" .. TB_MENU_LOCALIZED.STOREPURCHASEWOULDYOULIKETOUNPACK1 .. " " .. item.itemname .. (TB_MENU_LOCALIZED.STOREPURCHASEWOULDYOULIKETOUNPACK2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREPURCHASEWOULDYOULIKETOUNPACK2 .. "?") .. "\n" .. TB_MENU_LOCALIZED.STOREDIALOGUNPACKINFO, invid)
+			local rejectConfirm = Store:spawnInventoryUpdateWaiter(StoreInternal.InventoryActions.Unpack)
+			if (not show_dialog_box(StoreInternal.InventoryActions.Unpack, TB_MENU_LOCALIZED.STOREPURCHASECONGRATULATIONS .. "\n" .. TB_MENU_LOCALIZED.STOREPURCHASEWOULDYOULIKETOUNPACK1 .. " " .. item.itemname .. (TB_MENU_LOCALIZED.STOREPURCHASEWOULDYOULIKETOUNPACK2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREPURCHASEWOULDYOULIKETOUNPACK2 .. "?") .. "\n" .. TB_MENU_LOCALIZED.STOREDIALOGUNPACKINFO, invid)) then
+				rejectConfirm()
+			end
 		elseif (item.ingame) then
 			if (in_array(item.catid, StoreInternal.Categories.Colors)) then
 				Request:queue(function() check_color_achievement(item.colorid) end, "checkColorAchievements")
 			end
-			Store:spawnInventoryUpdateWaiter()
-			show_dialog_box(StoreInternal.InventoryActions.Activate, TB_MENU_LOCALIZED.STOREPURCHASECONGRATULATIONS .. "\n" .. TB_MENU_LOCALIZED.STOREPURCHASEWOULDYOULIKETOACTIVATE1 .. " " .. item.itemname .. (TB_MENU_LOCALIZED.STOREPURCHASEWOULDYOULIKETOACTIVATE2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREPURCHASEWOULDYOULIKETOACTIVATE2 .. "?"), invid)
+			local rejectConfirm = Store:spawnInventoryUpdateWaiter(StoreInternal.InventoryActions.Activate)
+			if (not show_dialog_box(StoreInternal.InventoryActions.Activate, TB_MENU_LOCALIZED.STOREPURCHASECONGRATULATIONS .. "\n" .. TB_MENU_LOCALIZED.STOREPURCHASEWOULDYOULIKETOACTIVATE1 .. " " .. item.itemname .. (TB_MENU_LOCALIZED.STOREPURCHASEWOULDYOULIKETOACTIVATE2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREPURCHASEWOULDYOULIKETOACTIVATE2 .. "?"), invid)) then
+				rejectConfirm()
+			end
 		else
 			TBMenu:showStatusMessage(TB_MENU_LOCALIZED.STOREYOUHAVEPURCHASEDITEM .. " " .. item.itemname .. "!\n" .. TB_MENU_LOCALIZED.STOREPURCHASEDITEMPLACEDININVENTORY)
 		end
@@ -5637,9 +5755,9 @@ function Store:showStoreItemInfo(item, noReload, updateOverride)
 			else
 				buyWithStText:addAdaptedText(true, TB_MENU_LOCALIZED.STOREBUYFOR .. " " .. numberFormat(item.now_usd_price) .. " ST", nil, nil, nil, LEFTMID)
 				buyWithSt:addMouseUpHandler(function()
-						TBMenu:showConfirmationWindow(TB_MENU_LOCALIZED.STOREPURCHASECONFIRM .. " " .. item.itemname .. " " .. TB_MENU_LOCALIZED.STOREPURCHASEFOR .. " " .. numberFormat(item.now_usd_price) .. " " .. TB_MENU_LOCALIZED.WORDSHIAITOKENS .. "?\n" .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT1 ..  " " .. numberFormat(TB_MENU_PLAYER_INFO.data.st - item.now_usd_price) .. " ST " .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT2, function()
-								Store:buyItem(item, MODE_ST)
-							end)
+						-- No Lua confirmation window: buyItem/buy_st always go
+						-- through the engine confirmation box.
+						Store:buyItem(item, MODE_ST)
 					end)
 			end
 		else
@@ -5723,9 +5841,9 @@ function Store:showStoreItemInfo(item, noReload, updateOverride)
 		else
 			buyWithTcText:addAdaptedText(true, TB_MENU_LOCALIZED.STOREBUYFOR .. " " .. numberFormat(item.now_tc_price) .. " TC", nil, nil, nil, LEFTMID)
 			buyWithTc:addMouseUpHandler(function()
-				TBMenu:showConfirmationWindow(TB_MENU_LOCALIZED.STOREPURCHASECONFIRM .. " " .. item.itemname .. " " .. TB_MENU_LOCALIZED.STOREPURCHASEFOR .. " " .. numberFormat(item.now_tc_price) .. " " .. TB_MENU_LOCALIZED.WORDTORICREDITS .. "?\n" .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT1 .. " " .. numberFormat(TB_MENU_PLAYER_INFO.data.tc - item.now_tc_price) .. " TC " .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT2, function()
-						Store:buyItem(item, MODE_TC)
-					end)
+				-- No Lua confirmation window: buyItem/buy_tc always go
+				-- through the engine confirmation box.
+				Store:buyItem(item, MODE_TC)
 			end)
 		end
 	end

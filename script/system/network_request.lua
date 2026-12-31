@@ -112,6 +112,37 @@ do
 		return response
 	end
 
+	-- Shows a confirmation dialog for the current request and routes the
+	-- outcome: the box reports OK/Cancel itself through the
+	-- confirm_box_result hook, so onAccepted/onRejected run with the real
+	-- result instead of a pointer-position guess. If the dialog is
+	-- refused because another box is already open, onRejected runs
+	-- immediately so the request cannot stall at the head of the queue.
+	---@param actionIndex integer Confirmation box action id
+	---@param message string Dialog text
+	---@param data string Dialog action data (posted on OK)
+	---@param luaNetwork boolean|nil Post through the Lua network curl on OK
+	---@param hookName string Unique hook name for the one-shot result hook
+	---@param onAccepted function|nil
+	---@param onRejected function|nil
+	---@return boolean shown
+	function Request:confirmDialog(actionIndex, message, data, luaNetwork, hookName, onAccepted, onRejected)
+		if (not show_dialog_box(actionIndex, message, data, luaNetwork)) then
+			if (onRejected) then onRejected() end
+			return false
+		end
+		add_hook("confirm_box_result", hookName, function(action, accepted)
+				if (action ~= actionIndex) then return end
+				remove_hook("confirm_box_result", hookName)
+				if (accepted) then
+					if (onAccepted) then onAccepted() end
+				elseif (onRejected) then
+					onRejected()
+				end
+			end)
+		return true
+	end
+
 	-- Finalizes the request and launches the next request if queue isn't empty
 	---@param name string Name of a request to finalize
 	---@return nil

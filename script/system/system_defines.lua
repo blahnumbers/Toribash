@@ -2647,13 +2647,25 @@ function upload_texture_image(target, filepath) end
 ---@param mode TextureDisplayMode
 function submit_texture_item_mode(inventid, mode) end
 
----Submits item purchase request for Toricredits
----@param data string
-function buy_tc(data) end
+---Requests an item purchase for Toricredits. Always shows the engine
+---confirmation box first: nothing is posted until the player presses OK
+---in the box (the engine line in the box shows the item id and price from
+---`data`). Returns false when refused because another dialog is already
+---open; returns true once the box is open (the purchase itself is still
+---pending the player's OK). Listen to the `"confirm_box_result"` hook
+---with action index `400` for the outcome: `accepted` is true only when
+---the player pressed OK and the purchase was posted.
+---@param data string `"<itemid>:<price>"`
+---@param message string|nil Optional text shown above the engine price line
+---@return boolean shown
+function buy_tc(data, message) end
 
----Submits item purchase request for Shiai Tokens
----@param data string
-function buy_st(data) end
+---Requests an item purchase for Shiai Tokens. Behaves exactly like
+---`buy_tc` (engine confirmation box, action index `400`).
+---@param data string `"<itemid>:<price>"`
+---@param message string|nil Optional text shown above the engine price line
+---@return boolean shown
+function buy_st(data, message) end
 
 ---Registers a list of items available for in-app purchases
 ---@param itemids integer[]
@@ -3426,6 +3438,22 @@ function get_chat_tab_name(id) end
 ---@param id integer
 function close_chat_tab(id) end
 
+---@class ClientCommandInfo
+---@field name string
+---@field alias string Short name, empty if there's none
+---@field usage string
+---@field online boolean
+---@field offline boolean
+
+---@class ClientChatCommands
+---@field commands ClientCommandInfo[]
+---@field rules { name: string, description: string }[] Game rules `/set` takes
+---@field options string[] Options `/option` takes
+
+---Returns every command that can be typed in chat, and what can follow some of them
+---@return ClientChatCommands
+function get_chat_commands() end
+
 ---Hides chat tabs
 function hide_chat_button() end
 
@@ -3586,6 +3614,8 @@ function remove_ignore_list(user, mode) end
 ---| "spec_select_player" #Called when clicking on a player while being a spectator in Multiplayer
 ---| "draw2d" #Main 2D graphics loop
 ---| "draw2d_under" #2D graphics drawn under the `draw2d` hook's and the currency balances. Called with a phase: `0` for 2D, `1` for viewports, `2` for 2D over those viewports
+---| "chat_open" #A key that opens the chat was pressed. Called with the text to start with, "/" or empty. While a script listens, the client leaves the whole chat to it
+---| "chat_close" #Escape was pressed. Return 1 to keep the main menu from opening
 ---| "draw3d" #Main 3D graphics loop
 ---| "play" #Part of the old Torishop, deprecated
 ---| "camera" #Main camera loop

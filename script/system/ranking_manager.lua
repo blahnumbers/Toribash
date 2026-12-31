@@ -267,11 +267,17 @@ function RankingInternal.ParseGameStats(data)
 		if (not ln:find("^#")) then
 			local _, segments = ln:gsub("([^\t]*)\t", "")
 			local data_stream = { ln:match(("([^\t]+)\t*"):rep(segments)) }
-			Ranking.PlayerGameStats[data_stream[2]] = Ranking.PlayerGameStats[data_stream[2]] or { }
-			if (data_stream[1] == '1') then
-				Ranking.PlayerGameStats[data_stream[2]].weekly = tonumber(data_stream[3]) or 0
-			elseif (data_stream[1] == '0') then
-				Ranking.PlayerGameStats[data_stream[2]].seasonal = tonumber(data_stream[3]) or 0
+			-- Lines without the three fields (e.g. gateway status lines
+			-- like "GATEWAY 1; 1", or a reply truncated at the buffer
+			-- limit) have no user field: skip them instead of indexing
+			-- the stats table with nil.
+			if (data_stream[2] ~= nil) then
+				Ranking.PlayerGameStats[data_stream[2]] = Ranking.PlayerGameStats[data_stream[2]] or { }
+				if (data_stream[1] == '1') then
+					Ranking.PlayerGameStats[data_stream[2]].weekly = tonumber(data_stream[3]) or 0
+				elseif (data_stream[1] == '0') then
+					Ranking.PlayerGameStats[data_stream[2]].seasonal = tonumber(data_stream[3]) or 0
+				end
 			end
 		end
 	end
@@ -1322,14 +1328,17 @@ function Ranking.ShowUserGameStat(viewElement, stat)
 		size = { viewElement.size.w - 20, viewElement.size.h / 4 },
 		uiShadowColor = viewElement.bgColor
 	})
-	local seasonalAdjusted, seasonalPostfix = RankingInternal.GetShortenedValue(Ranking.PlayerGameStats[stat].seasonal)
+	-- The reply may contain no rows for this stat (e.g. after an error
+	-- reply): fall back to zeroes instead of breaking the screen.
+	local playerStat = Ranking.PlayerGameStats[stat] or {}
+	local seasonalAdjusted, seasonalPostfix = RankingInternal.GetShortenedValue(playerStat.seasonal or 0)
 	statValueSeasonal:addAdaptedText(true, numberFormat(seasonalAdjusted) .. seasonalPostfix .. "\nthis season", nil, nil, FONTS.BIG, nil, nil, nil, nil, 4)
 	local statValueWeekly = viewElement:addChild({
 		pos = { 10, viewElement.size.h * 0.8 },
 		size = { viewElement.size.w - 20, viewElement.size.h / 5 },
 		uiShadowColor = viewElement.bgColor
 	})
-	local weeklyAdjusted, weeklyPostfix = RankingInternal.GetShortenedValue(Ranking.PlayerGameStats[stat].seasonal)
+	local weeklyAdjusted, weeklyPostfix = RankingInternal.GetShortenedValue(playerStat.weekly or 0)
 	statValueWeekly:addAdaptedText(true, numberFormat(weeklyAdjusted) .. weeklyPostfix .. " past week", nil, nil, nil, CENTER, nil, nil, nil, 2)
 
 	viewElement:addMouseUpHandler(function()

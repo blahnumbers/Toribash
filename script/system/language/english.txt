@@ -502,6 +502,10 @@ SETTINGSCHATTEXTCOLOR	Chat text color
 SETTINGSCHATNAMECOLOR	Player name color
 SETTINGSCHATCOLORHINT	Default keeps the colors set by the server or shader
 SETTINGSCHATCOLORDEFAULT	Default
+SETTINGSCHATMENTIONS	Highlight mentions
+SETTINGSCHATMENTIONSHINT	Your name stands out when somebody says it, with a sound
+SETTINGSGLOBALCHAT	Global chat
+SETTINGSGLOBALCHATHINT	Talk to players in all rooms. Its tab opens when you join a room
 SETTINGSCOLORWHITE	White
 SETTINGSCOLORBLACK	Black
 SETTINGSCOLORGREY	Grey

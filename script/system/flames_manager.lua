@@ -966,18 +966,25 @@ function Flames:showMain()
 					})
 					TBMenu:displayLoadingMarkSmall(loadingMark, TB_MENU_LOCALIZED.REQUESTFINISHINGACTIVE)
 					Request:queue(function()
-							show_dialog_box(Flames.DialogId, TB_MENU_LOCALIZED.FLAMESFORGINGCONFIRM1 .. " '" .. name .. "' " .. TB_MENU_LOCALIZED.FLAMESFORGINGCONFIRM2 .. " " .. flameCostEstimate.tc .. " " .. TB_MENU_LOCALIZED.WORDTORICREDITS .. ".\n" .. TB_MENU_LOCALIZED.CONFIRMAREYOUSURE, name .. ";" .. flameCostEstimate.tc .. ";" .. flameSettingsString, true)
+							local dialogShown = show_dialog_box(Flames.DialogId, TB_MENU_LOCALIZED.FLAMESFORGINGCONFIRM1 .. " '" .. name .. "' " .. TB_MENU_LOCALIZED.FLAMESFORGINGCONFIRM2 .. " " .. flameCostEstimate.tc .. " " .. TB_MENU_LOCALIZED.WORDTORICREDITS .. ".\n" .. TB_MENU_LOCALIZED.CONFIRMAREYOUSURE, name .. ";" .. flameCostEstimate.tc .. ";" .. flameSettingsString, true)
 							loadingMark:kill(true)
 							TBMenu:displayLoadingMarkSmall(loadingMark, TB_MENU_LOCALIZED.NETWORKLOADING)
 
-							overlay:addMouseHandlers(nil, nil, function(x)
-									if (x < WIN_W / 2) then
-										overlay:kill()
-										Request:cancelCurrentRequest()
-									else
-										overlay:addMouseHandlers(nil, nil, function() end)
-									end
-								end)
+							if (not dialogShown) then
+								-- Dialog refused (another box is open): cancel like a
+								-- rejected box so the request cannot stall the queue.
+								overlay:kill()
+								Request:cancelCurrentRequest()
+							else
+								add_hook("confirm_box_result", "flameforge_confirm", function(actionIndex, accepted)
+										if (actionIndex ~= Flames.DialogId) then return end
+										remove_hook("confirm_box_result", "flameforge_confirm")
+										if (not accepted) then
+											overlay:kill()
+											Request:cancelCurrentRequest()
+										end
+									end)
+							end
 							end, "flameforge", function()
 								overlay:kill()
 								local response = get_network_response()
@@ -1003,8 +1010,10 @@ function Flames:showMain()
 
 								local invid = response:gsub("GATEWAY 0; 0 ", "")
 								TBMenu:showConfirmationWindow(TB_MENU_LOCALIZED.STOREPURCHASESUCCESSFUL, function()
-										Store:spawnInventoryUpdateWaiter()
-										show_dialog_box(2, TB_MENU_LOCALIZED.STOREDIALOGACTIVATE1 .. " " .. name  .. (TB_MENU_LOCALIZED.STOREDIALOGACTIVATE2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGACTIVATE2 .. "?"), invid)
+										local rejectConfirm = Store:spawnInventoryUpdateWaiter(2)
+										if (not show_dialog_box(2, TB_MENU_LOCALIZED.STOREDIALOGACTIVATE1 .. " " .. name  .. (TB_MENU_LOCALIZED.STOREDIALOGACTIVATE2 == " " and "?" or " " .. TB_MENU_LOCALIZED.STOREDIALOGACTIVATE2 .. "?"), invid)) then
+											rejectConfirm()
+										end
 									end)
 							end, function()
 								overlay:kill()

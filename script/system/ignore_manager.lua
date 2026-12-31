@@ -225,6 +225,10 @@ function ChatIgnoreInternal.CheckLine(line, msgType, tabId)
 			if (msgType == MSGTYPE.PLAYER) then
 				echo("^02" .. TB_MENU_LOCALIZED.CHATCENSOREDMESSAGE, tabId, true)
 			end
+			-- ChatManager filters messages by itself, an echo would lose who said it
+			if (get_option("legacychat") == 0) then
+				return false
+			end
 			echo(message, tabId, true)
 			return true
 		end

@@ -7,6 +7,7 @@ OFFER_PURCHASE = 2
 MARKET_SHOP_DATA = MARKET_SHOP_DATA or { }
 MARKET_FEATURED_SHOP_DATA = MARKET_FEATURED_SHOP_DATA or nil
 MARKET_ACTIVE_MODAL = MARKET_ACTIVE_MODAL or nil
+MARKET_CONFIRM_HOOK = MARKET_CONFIRM_HOOK or nil
 MARKET_OFFERS_HOME = MARKET_OFFERS_HOME or nil
 
 MARKET_TAX = MARKET_TAX or 0.1
@@ -211,13 +212,30 @@ do
 	end
 
 	function Market:clearModal()
+		if (MARKET_CONFIRM_HOOK ~= nil) then
+			remove_hook("confirm_box_result", MARKET_CONFIRM_HOOK)
+			MARKET_CONFIRM_HOOK = nil
+		end
 		if (MARKET_ACTIVE_MODAL and not MARKET_ACTIVE_MODAL.destroyed) then
 			MARKET_ACTIVE_MODAL:kill()
 			MARKET_ACTIVE_MODAL = nil
 		end
 	end
 
-	function Market:confirmWaiterModal(requestName, cancelAction)
+	function Market:rejectConfirm(requestName, cancelAction)
+		-- The confirmation dialog was refused (another box is open) or
+		-- rejected: drop the result hook and finalize the request so the
+		-- queue cannot stall behind it.
+		remove_hook("confirm_box_result", requestName .. "_confirm")
+		MARKET_CONFIRM_HOOK = nil
+		Request:finalize(requestName)
+		Market:clearModal()
+		if (cancelAction) then
+			cancelAction()
+		end
+	end
+
+	function Market:confirmWaiterModal(requestName, cancelAction, actionIndex)
 		Market:clearModal()
 		MARKET_ACTIVE_MODAL = TBMenu:spawnWindowOverlay()
 		local loaderView = UIElement:new({
@@ -229,19 +247,20 @@ do
 			rounded = 5
 		})
 		TBMenu:displayLoadingMarkSmall(loaderView, TB_MENU_LOCALIZED.NETWORKLOADING)
-		MARKET_ACTIVE_MODAL:addMouseHandlers(nil, nil, function(x,y)
-				if (MARKET_ACTIVE_MODAL.doCheck) then
-					if (x < WIN_W / 2) then
-						Request:finalize(requestName)
-						Market:clearModal()
-						if (cancelAction) then
-							cancelAction()
-						end
-					else
-						MARKET_ACTIVE_MODAL.doCheck = false
+		if (actionIndex ~= nil) then
+			-- The confirmation box reports OK/Cancel itself; a rejected
+			-- (or programmatically closed) box cancels the request here
+			-- instead of guessing from the pointer position on close.
+			MARKET_CONFIRM_HOOK = requestName .. "_confirm"
+			add_hook("confirm_box_result", MARKET_CONFIRM_HOOK, function(action, accepted)
+					if (action ~= actionIndex) then return end
+					remove_hook("confirm_box_result", MARKET_CONFIRM_HOOK)
+					MARKET_CONFIRM_HOOK = nil
+					if (not accepted) then
+						Market:rejectConfirm(requestName, cancelAction)
 					end
-				end
-			end)
+				end)
+		end
 	end
 
 	function Market:showModalPriceSuggestions(holder, data)
@@ -359,10 +378,11 @@ do
 		data = data:sub(1, data:len() - 1)
 
 		Market:clearModal()
-		Market:confirmWaiterModal("marketplace_sell", backAction)
+		Market:confirmWaiterModal("marketplace_sell", backAction, MARKET_SELL)
 		Request:queue(function()
-				MARKET_ACTIVE_MODAL.doCheck = true
-				show_dialog_box(MARKET_SELL, message, data, true)
+				if (not show_dialog_box(MARKET_SELL, message, data, true)) then
+					Market:rejectConfirm("marketplace_sell", backAction)
+				end
 			end, "marketplace_sell", function()
 				Market:clearModal()
 				download_inventory()
@@ -801,10 +821,11 @@ do
 						return
 					end
 
-					Market:confirmWaiterModal("marketplace_update")
+					Market:confirmWaiterModal("marketplace_update", nil, MARKET_UPDATE)
 					Request:queue(function()
-							MARKET_ACTIVE_MODAL.doCheck = true
-							show_dialog_box(MARKET_UPDATE, TB_MENU_LOCALIZED.MARKETCONFIRMUPDATEOFFER .. " " .. selectedItems[1].item.itemname .. " " .. TB_MENU_LOCALIZED.MARKETSALEOFFER .. "?\n\n" .. TB_MENU_LOCALIZED.MARKETCONFIRMUPDATEOFFERPRICE .. " " .. numberFormat(newPrice) .. " " .. TB_MENU_LOCALIZED.WORDTORICREDITS, offer.offerid .. ":" .. selectedItems[1].marketPrice, true)
+							if (not show_dialog_box(MARKET_UPDATE, TB_MENU_LOCALIZED.MARKETCONFIRMUPDATEOFFER .. " " .. selectedItems[1].item.itemname .. " " .. TB_MENU_LOCALIZED.MARKETSALEOFFER .. "?\n\n" .. TB_MENU_LOCALIZED.MARKETCONFIRMUPDATEOFFERPRICE .. " " .. numberFormat(newPrice) .. " " .. TB_MENU_LOCALIZED.WORDTORICREDITS, offer.offerid .. ":" .. selectedItems[1].marketPrice, true)) then
+								Market:rejectConfirm("marketplace_update", nil)
+							end
 						end, "marketplace_update", function()
 							local response = Market:parseGatewayResponse(get_network_response())
 							local message = response.is_success and response.success or response.error
@@ -860,10 +881,11 @@ do
 		})
 		cancelOfferButton:addChild({ shift = { 15, 5 } }):addAdaptedText(true, TB_MENU_LOCALIZED.MARKETCANCELOFFER)
 		cancelOfferButton:addMouseHandlers(nil, function()
-				Market:confirmWaiterModal("marketplace_cancel")
+				Market:confirmWaiterModal("marketplace_cancel", nil, MARKET_CANCEL)
 				Request:queue(function()
-						MARKET_ACTIVE_MODAL.doCheck = true
-						show_dialog_box(MARKET_CANCEL, TB_MENU_LOCALIZED.MARKETCONFIRMCANCELOFFER .. " " .. selectedItems[1].item.itemname .. " " .. TB_MENU_LOCALIZED.MARKETSALEOFFER .. "?", offer.offerid, true)
+						if (not show_dialog_box(MARKET_CANCEL, TB_MENU_LOCALIZED.MARKETCONFIRMCANCELOFFER .. " " .. selectedItems[1].item.itemname .. " " .. TB_MENU_LOCALIZED.MARKETSALEOFFER .. "?", offer.offerid, true)) then
+							Market:rejectConfirm("marketplace_cancel", nil)
+						end
 					end, "marketplace_cancel", function()
 						local response = Market:parseGatewayResponse(get_network_response())
 						local message = response.is_success and response.success or response.error
@@ -1278,10 +1300,11 @@ do
 		})
 		cancelOfferButton:addChild({ shift = { 15, 5 } }):addAdaptedText(true, TB_MENU_LOCALIZED.MARKETCANCELOFFER)
 		cancelOfferButton:addMouseHandlers(nil, function()
-				Market:confirmWaiterModal("marketplace_cancel")
+				Market:confirmWaiterModal("marketplace_cancel", nil, MARKET_CANCEL)
 				Request:queue(function()
-						MARKET_ACTIVE_MODAL.doCheck = true
-						show_dialog_box(MARKET_CANCEL, TB_MENU_LOCALIZED.MARKETCONFIRMCANCELOFFER .. " " .. item.itemname .. " " .. TB_MENU_LOCALIZED.MARKETSALEOFFER .. "?", offer.offerid, true)
+						if (not show_dialog_box(MARKET_CANCEL, TB_MENU_LOCALIZED.MARKETCONFIRMCANCELOFFER .. " " .. item.itemname .. " " .. TB_MENU_LOCALIZED.MARKETSALEOFFER .. "?", offer.offerid, true)) then
+							Market:rejectConfirm("marketplace_cancel", nil)
+						end
 					end, "marketplace_cancel", function()
 						local response = Market:parseGatewayResponse(get_network_response())
 						local message = response.is_success and response.success or response.error
@@ -1322,11 +1345,12 @@ do
 				return
 			end
 
-			Market:confirmWaiterModal("marketplace_update")
+			Market:confirmWaiterModal("marketplace_update", nil, MARKET_UPDATE)
 			Request:queue(function()
-					MARKET_ACTIVE_MODAL.doCheck = true
 					local balanceAfterUpdate = TB_MENU_PLAYER_INFO.data.tc - (submitButton.price - offer.price)
-					show_dialog_box(MARKET_UPDATE, TB_MENU_LOCALIZED.MARKETCONFIRMUPDATEOFFER .. " " .. item.itemname .. " " .. TB_MENU_LOCALIZED.MARKETBUYREQUEST .. "?\n\n" .. TB_MENU_LOCALIZED.MARKETCONFIRMUPDATEOFFERPRICE .. " " .. numberFormat(submitButton.price) .. " " .. TB_MENU_LOCALIZED.WORDTORICREDITS .. "\n" .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT1 .. " " .. numberFormat(balanceAfterUpdate) .. " " .. TB_MENU_LOCALIZED.WORDTC .. " " .. TB_MENU_LOCALIZED.MARKETBUYREQUESTLEFT2, offer.offerid .. ":" .. submitButton.price, true)
+					if (not show_dialog_box(MARKET_UPDATE, TB_MENU_LOCALIZED.MARKETCONFIRMUPDATEOFFER .. " " .. item.itemname .. " " .. TB_MENU_LOCALIZED.MARKETBUYREQUEST .. "?\n\n" .. TB_MENU_LOCALIZED.MARKETCONFIRMUPDATEOFFERPRICE .. " " .. numberFormat(submitButton.price) .. " " .. TB_MENU_LOCALIZED.WORDTORICREDITS .. "\n" .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT1 .. " " .. numberFormat(balanceAfterUpdate) .. " " .. TB_MENU_LOCALIZED.WORDTC .. " " .. TB_MENU_LOCALIZED.MARKETBUYREQUESTLEFT2, offer.offerid .. ":" .. submitButton.price, true)) then
+						Market:rejectConfirm("marketplace_update", nil)
+					end
 				end, "marketplace_update", function()
 					local response = Market:parseGatewayResponse(get_network_response())
 					local message = response.is_success and response.success or response.error
@@ -1508,10 +1532,11 @@ do
 		end
 
 		submitButton:addMouseHandlers(nil, function()
-				Market:confirmWaiterModal("marketplace_saveshop")
+				Market:confirmWaiterModal("marketplace_saveshop", nil, MARKET_SAVESHOP)
 				Request:queue(function()
-						MARKET_ACTIVE_MODAL.doCheck = true
-						show_dialog_box(MARKET_SAVESHOP, TB_MENU_LOCALIZED.MARKETMODIFYSHOPCONFIRM, titleInput.textfieldstr[1] .. "{^:}" .. descInput.textfieldstr[1], true)
+						if (not show_dialog_box(MARKET_SAVESHOP, TB_MENU_LOCALIZED.MARKETMODIFYSHOPCONFIRM, titleInput.textfieldstr[1] .. "{^:}" .. descInput.textfieldstr[1], true)) then
+							Market:rejectConfirm("marketplace_saveshop", nil)
+						end
 					end, "marketplace_saveshop", function()
 						local response = Market:parseGatewayResponse(get_network_response())
 						local message = (response.is_success and response.success or response.error) .. (response.warning and ("\n" .. response.warning:gsub("(%w+)", "^37%1")) or '') .. (response.info and ("\n" .. response.info:gsub("(%w+)", "^39%1")) or '')
@@ -1611,10 +1636,11 @@ do
 		local submitText = submitButton:addChild({ shift = { 15, 5 } })
 		submitText:addAdaptedText(true, TB_MENU_LOCALIZED.BUTTONCONTINUE)
 		submitButton:addMouseHandlers(nil, function()
-				Market:confirmWaiterModal("marketplace_purchase")
+				Market:confirmWaiterModal("marketplace_purchase", nil, MARKET_BUY)
 				Request:queue(function()
-						MARKET_ACTIVE_MODAL.doCheck = true
-						show_dialog_box(MARKET_BUY, TB_MENU_LOCALIZED.MARKETPURCHASEOFFERCONFIRM .. " " .. item.itemname .. " " .. TB_MENU_LOCALIZED.STOREPURCHASEFOR .. " " .. numberFormat(submitButton.price) .. " " .. TB_MENU_LOCALIZED.WORDTORICREDITS .. "?\n\n" .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT1 .. " " .. numberFormat(TB_MENU_PLAYER_INFO.data.tc - submitButton.price) .. " " .. TB_MENU_LOCALIZED.WORDTC .. " " .. TB_MENU_LOCALIZED.MARKETPURCHASEYOUWILLHAVELEFT2, item.itemid .. ":" .. submitButton.price .. ":0:0:0", true)
+						if (not show_dialog_box(MARKET_BUY, TB_MENU_LOCALIZED.MARKETPURCHASEOFFERCONFIRM .. " " .. item.itemname .. " " .. TB_MENU_LOCALIZED.STOREPURCHASEFOR .. " " .. numberFormat(submitButton.price) .. " " .. TB_MENU_LOCALIZED.WORDTORICREDITS .. "?\n\n" .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT1 .. " " .. numberFormat(TB_MENU_PLAYER_INFO.data.tc - submitButton.price) .. " " .. TB_MENU_LOCALIZED.WORDTC .. " " .. TB_MENU_LOCALIZED.MARKETPURCHASEYOUWILLHAVELEFT2, item.itemid .. ":" .. submitButton.price .. ":0:0:0", true)) then
+							Market:rejectConfirm("marketplace_purchase", nil)
+						end
 					end, "marketplace_purchase", function()
 						Market:clearModal()
 						local response = Market:parseGatewayResponse(get_network_response())
@@ -1790,10 +1816,11 @@ do
 		end
 		confirmMessage = confirmMessage .. "\n\n" .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT1 .. " " .. numberFormat(TB_MENU_PLAYER_INFO.data.tc - price) .. " " .. TB_MENU_LOCALIZED.WORDTC .. (shiai > 0 and (" & " .. TB_MENU_PLAYER_INFO.data.st - shiai .. " " .. TB_MENU_LOCALIZED.WORDST) or '') .. " " .. TB_MENU_LOCALIZED.STOREPURCHASEYOUWILLHAVELEFT2
 
-		Market:confirmWaiterModal("marketplace_purchase")
+		Market:confirmWaiterModal("marketplace_purchase", nil, MARKET_BUY)
 		Request:queue(function()
-				MARKET_ACTIVE_MODAL.doCheck = true
-				show_dialog_box(MARKET_BUY, confirmMessage, item.itemid .. ":" .. price .. ":" .. shiai .. ":" .. (offer and offer.userid or 0) .. ":" .. offer.offerid, true)
+				if (not show_dialog_box(MARKET_BUY, confirmMessage, item.itemid .. ":" .. price .. ":" .. shiai .. ":" .. (offer and offer.userid or 0) .. ":" .. offer.offerid, true)) then
+					Market:rejectConfirm("marketplace_purchase", nil)
+				end
 			end, "marketplace_purchase", function()
 				Market:clearModal()
 				local response = Market:parseGatewayResponse(get_network_response())

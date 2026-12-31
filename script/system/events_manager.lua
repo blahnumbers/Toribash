@@ -436,17 +436,18 @@ function Events:showMovemberPlayerStats(viewElement, playerData)
 		})
 		progressText:addAdaptedText(true, "Upgrade to next level", nil, nil, FONTS.BIG, nil, 0.7)
 		progressTextHolder:addMouseHandlers(nil, function()
-				show_dialog_box(6, TB_MENU_LOCALIZED.STOREDIALOGUPGRADE1 .. "\nyour Moustache ".. TB_MENU_LOCALIZED.STOREDIALOGUPGRADE2 .. " " .. (playerData.level + 1) .. "?", playerData.invid)
 				local background = TBMenu:spawnWindowOverlay()
 				background.interactive = true
 				background:activate()
-				background:addMouseHandlers(nil, nil, function(x)
-						if (x < WIN_W / 2) then
-							background:kill()
-						else
-							background:kill()
-							Events:loadMovember(TBMenu.CurrentSection)
-						end
+				-- The box reports OK/Cancel itself; a refused dialog just
+				-- kills the background like a cancellation.
+				Request:confirmDialog(6, TB_MENU_LOCALIZED.STOREDIALOGUPGRADE1 .. "\nyour Moustache ".. TB_MENU_LOCALIZED.STOREDIALOGUPGRADE2 .. " " .. (playerData.level + 1) .. "?", playerData.invid, false, "movember_upgrade_confirm",
+					function()
+						background:kill()
+						Events:loadMovember(TBMenu.CurrentSection)
+					end,
+					function()
+						background:kill()
 					end)
 			end)
 	end

@@ -1,808 +1,639 @@
----Tabs for modern chat UI
----Draws the chat tabs and loads the other modern chat UI scripts (as of 5.78)
----
----@author surge
+require("system.chat_manager")
+require("system.chat_desktop_tabs")
+require("system.chat_text")
+require("system.chat_emoji")
+require("system.chat_suggestions")
 
----What `get_desktop_chat_tabs()` reports about one tab
----@class DesktopChatTab
----@field id integer
----@field name string
----@field username string The other player, for a whisper tab
----@field selected boolean
----@field whisper boolean
----@field closable boolean
----@field unread integer
----@field x number
----@field y number
----@field w number
----@field h number
-
----The elements kept for each tab, recoloured every frame
----@class DesktopChatTabView
----@field button UIElement
----@field name string
----@field username string? The other player, for a whisper tab
----@field named boolean The open tab, unless it's the room, which shows its name and close button
----@field x number Where the tab is drawn now, which trails its place for a moment after the bar is laid out again
----@field slide_from number? Where the tab slides from
----@field slide_at number? When it started to
----@field reveal_at number? When the name and close button started to fade in
----@field reveal number Opacity of the name and close button
----@field label UIElement?
----@field close UIElement?
----@field pill UIElement? The red disc behind the open tab's head
----@field disc UIElement? The room icon's disc, or the grey disc behind a head
----@field room_icon UIElement?
----@field letter_disc UIElement? The disc with an initial, for a tab with no head to show
----@field letter UIElement?
----@field head DesktopChatHead? The player's head, for a whisper tab that shows one
----@field head_over number? How far the head's box hangs over the tab on each side
----@field tip DesktopChatTabTip?
----@field pop_at number When the unread badge last popped
----@field unread integer?
----@field selected boolean?
-
----A player's head. Kept while they have a tab, however often the bar is laid out again: loading a head texture
----takes long enough to stall a frame
----@class DesktopChatHead
----@field holder UIElement
----@field viewport UIElement
----@field objects UIElement3D[] The parts that are shown, dimmed with their tab
----@field x number?
----@field y number?
----@field size number?
-
----The name shown above a tab the mouse rests on
----@class DesktopChatTabTip
----@field popup UIElement
----@field since number? When the mouse came to rest on the tab
----@field held boolean Kept back until the mouse leaves, after a press
----@field shown boolean
-
-if not get_desktop_chat_tabs or is_mobile() then
-	return
+if (ChatDesktop == nil) then
+	---**Desktop chat class**
+	---
+	---Messages, tabs and sending are handled by `ChatManager`, this is only responsible for displaying them
+	---
+	---**Version 5.80**
+	---* Initial release
+	---@class ChatDesktop
+	---@field MessagesElement UIElement? Displayed under the rest of UI
+	---@field MainElement UIElement? Everything that's only displayed while the chat is open
+	---@field InputHolder UIElement?
+	---@field InputField UIElement?
+	---@field ScrollBar UIElement?
+	---@field SuggestionsHolder UIElement?
+	---@field EmojiPicker UIElement?
+	---@field Rows ChatTextRow[] All rows of the active tab
+	---@field RowsOffset integer How many rows we're scrolled up by
+	---@field HoveredRun ChatTextRun? Link or emoji under the cursor
+	---@field TextStyle ChatTextStyle
+	---@field Draft string Text to restore when the chat is opened again
+	---@field HasFocus boolean
+	---@field EnterPressed boolean
+	---@field SuggestionsClock number? When to display suggestions
+	---@field SuggestionsForced boolean Whether suggestions were requested with Tab
+	ChatDesktop = {
+		Globalid = 1021,
+		MessagesGlobalid = 1022,
+		HookName = "__tbDesktopChat",
+		PosX = 8,
+		Width = 540,
+		MessagesBottom = 127,
+		InputBottom = 82,
+		InputHeight = 34,
+		RowHeight = 18,
+		MaxRows = 18,
+		MaxRowsShort = 5,
+		NumRows = 18,
+		ScrollBarSize = 12,
+		SuggestionHeight = 34,
+		MaxSuggestions = 6,
+		SuggestionsDelay = 0.5,
+		Rows = {},
+		RowsOffset = 0,
+		TextStyle = { font = FONTS.SMALL, scale = 1, width = 0, emoji = 18, emojiY = 1 },
+		Draft = "",
+		HasFocus = false,
+		EnterPressed = false,
+		SuggestionsForced = false,
+		ver = 5.80
+	}
+	ChatDesktop.__index = ChatDesktop
 end
 
-require("toriui.uielement3d")
--- Hooks run in the order they're added, so what's required later draws on top: the scrollbar goes first,
--- under the emoji picker and the command list
-if get_desktop_chat_scroll then
-	require("system.chat_scroll")
-end
-if get_desktop_chat_emojis then
-	require("system.chat_emoji")
-end
-if get_desktop_chat_completions then
-	require("system.chat_completion")
-end
+---Rows of every message we've displayed so far
+---@type table<ChatLine, ChatTextRow[]>
+local rowsCache = setmetatable({}, { __mode = "k" })
 
-local HOOK_SET = "desktopChatTabs"
-local GLOBAL_ID = 1020
-local MAX_TABS = 8
-local BASE_TAB_HEIGHT = 26
----Tab names use the same plain font as list rows elsewhere in the menus
-local TAB_FONT = FONTS.LMEDIUM
-local TAB_TEXT_SCALE = 0.62
----Seconds an unread badge's pop takes to settle
-local BADGE_POP_TIME = 0.4
----Seconds a tab takes to slide to its new place when the bar is laid out again, and the open tab's name to fade in.
----Short enough that it never holds a click back: tabs take clicks where they are drawn all the way
-local SLIDE_TIME = 0.09
----Seconds the mouse rests on a tab before its name shows, as the menus' popups do
-local TOOLTIP_DELAY = 0.3
-
-local RED = TB_MENU_DEFAULT_BG_COLOR
----The open tab's name, a darker shade of the menus' red so it reads on the light default scene
-local NAME_RED = { 0.56, 0.09, 0.09, 1 }
-local CLOSE_GREY = { 0.6, 0.6, 0.6, 1 }
-local CLOSE_HOVER_GREY = { 0.53, 0.53, 0.53, 1 }
-local CLOSE_PRESSED_GREY = { 0.47, 0.47, 0.47, 1 }
-local WHITE = { 1, 1, 1, 1 }
----The room icon's disc when another chat is open, and the disc a head sits on
-local ROOM_IDLE_COLOUR = TB_MENU_DEFAULT_INACTIVE_COLOR
-local ROOM_IDLE_ICON = { 0.24, 0.24, 0.24, 1 }
-local HEAD_DISC_COLOUR = { 0.74, 0.74, 0.74, 1 }
----A chat with nothing new is dimmed: the room icon fades, a head fades over its grey disc
-local IDLE_ROOM_ALPHA = 0.7
-local IDLE_HEAD_ALPHA = 0.55
----Hovered tabs darken by this, pressed ones by the second
-local HOVER_SHADE, PRESS_SHADE = 0.85, 0.72
-
----@type UIElement?
-local tabs_root
----@type UIElement?
-local heads_root
----@type table<string, DesktopChatHead>
-local heads = {}
----Whether this client has the draw2d_under pass, which draws the bar under the rest of the Lua UI and the badges
----over the heads. Older clients draw the bar in the usual passes
-local has_under_pass = false
-local under_pass_hooked = false
----Screen pixels per unit of the UI's coordinates (the high DPI setting)
-local dpi = 1
----Where and when a tab was last pressed: a tab built under the mouse right after a press (the bar is laid out again
----when the open chat changes) keeps its tooltip back until the mouse leaves it
-local last_press = { x = -1, y = -1, clock = -1e9 }
----@type string?
-local layout_key
----@type table<integer, DesktopChatTabView>
-local tab_views = {}
----Whether each player has a head texture to show, looked up once: it takes reading their item file
----@type table<string, boolean>
-local head_textures = {}
----Set when a download finished: a whisper's head may have arrived
-local heads_stale = false
-
-local on_draw2d_under
-
----The client only runs the draw2d_under pass while a script listens to it, so the bar only listens while it's there
----@param hooked boolean
-local function set_under_pass_hooked(hooked)
-	if not has_under_pass or under_pass_hooked == hooked then
-		return
-	end
-	under_pass_hooked = hooked
-	if hooked then
-		add_hook("draw2d_under", HOOK_SET, on_draw2d_under)
-	else
-		remove_hook("draw2d_under", HOOK_SET)
-	end
-end
-
----Takes the bar down. The heads stay loaded for when it's back (a menu was opened, the HUD hidden) unless told not to
----@param with_heads boolean?
-local function destroy_tabs(with_heads)
-	if tabs_root then
-		tabs_root:kill()
-		tabs_root = nil
-	end
-	tab_views, layout_key = {}, nil
-	if with_heads and heads_root then
-		heads_root:kill()
-		heads_root, heads = nil, {}
-	end
-	set_under_pass_hooked(false)
-end
-
----To the nearest screen pixel
----@param value number
----@return number
-local function snap(value)
-	return math.floor(value * dpi + 0.5) / dpi
-end
-
----A rectangle with fully round ends, in the current colour
-local function draw_pill(x, y, w, h)
-	local r = h / 2
-	if w > h then
-		draw_quad(x + r, y, w - h, h)
-	end
-	draw_disk(x + r, y + r, 0, r, 24, 1, -180, 180, 0)
-	draw_disk(x + w - r, y + r, 0, r, 24, 1, 0, 180, 0)
-end
-
----Whether the player wears a head texture that's on disk; without one their head is the same plain ball as
----everyone else's
----@param username string
----@return boolean
-local function has_head_texture(username)
-	local known = head_textures[username]
-	if known == nil then
-		local ok, items = pcall(PlayerInfo.getItems, PlayerInfo, username, PLAYERINFO_CSCOPE_TEXTURES)
-		known = ok and items ~= nil and items.textures ~= nil and items.textures.head ~= nil
-			and items.textures.head.equipped == true
-		if known then
-			-- Their items can say so before the texture itself has been downloaded
-			local exists
-			ok, exists = pcall(Files.Exists, "../custom/" .. username .. "/head.tga")
-			known = ok and exists == true
-		end
-		head_textures[username] = known
-	end
-	return known
-end
-
----The box a head is drawn in, for a tab at x. Whole screen pixels on every side: the viewport is placed in whole
----pixels, and a part of a pixel left the head off centre on its disc. The client cuts the box's edges down to whole
----pixels, so each is nudged a quarter pixel to the side that can't lose one to rounding
----@param x number
----@param tab DesktopChatTab
----@param over number
----@return number x
----@return number y
----@return number size
-local function get_head_box(x, tab, over)
-	return snap(x) - over + 0.25 / dpi, snap(tab.y) - over - 0.5 / dpi, snap(tab.h) + 2 * over + 0.25 / dpi
-end
-
----A whisper's head: its head texture only, items left out so every head is the same size
----@param username string
----@return DesktopChatHead
-local function get_head(username)
-	local head = heads[username]
-	if head then
-		return head
-	end
-	heads_root = heads_root or UIElement:new({ globalid = GLOBAL_ID, pos = { 0, 0 }, size = { WIN_W, WIN_H } })
-	local holder = heads_root:addChild({ pos = { 0, 0 }, size = { BASE_TAB_HEIGHT, BASE_TAB_HEIGHT } })
-	local avatar = TBMenu:showPlayerHeadAvatar(holder, username)
-	avatar.rootHolder:resetRotation()
-	avatar.rootHolder:moveTo(0, -0.6, 0)
-	head = { holder = holder, viewport = avatar, objects = {} }
-	local ball = avatar.avatarObjects[1]
-	if ball then
-		-- An item can replace the head ball; with items left out the ball has to show
-		ball.bgColor[4] = 1
-		table.insert(head.objects, ball)
-	end
-	for i = 2, #avatar.avatarObjects do
-		avatar.avatarObjects[i]:hide(true)
-	end
-	heads[username] = head
-	return head
-end
-
----@param head DesktopChatHead
 ---@param x number
 ---@param y number
----@param size number
-local function place_head(head, x, y, size)
-	if head.x == x and head.y == y and head.size == size then
-		return
-	end
-	head.x, head.y, head.size = x, y, size
-	-- The avatar's viewport fills its holder from the holder's far corner
-	head.holder.size.w, head.holder.size.h = size, size
-	head.viewport.size.w, head.viewport.size.h = size, size
-	head.viewport.shift.x, head.viewport.shift.y = -size, -size
-	head.holder:moveTo(x, y)
+---@param w number
+---@param h number
+---@return boolean
+function ChatDesktop.IsMouseOver(x, y, w, h)
+	return MOUSE_X >= x and MOUSE_X <= x + w and MOUSE_Y >= y and MOUSE_Y <= y + h
 end
 
----The unread count on the head's top right corner, the menus' yellow with near-black figures, which pops when the
----count goes up
----@param view DesktopChatTabView
----@param scale number
-local function draw_badge(view, scale)
-	if not view.unread or view.unread <= 0 or view.selected then
-		return
-	end
-	local button = view.button
-	local text = view.unread > 9 and "9+" or tostring(view.unread)
-	local text_scale = 0.5
-	local text_width = get_string_length(text, TAB_FONT) * text_scale
-	local h = 16 * scale
-	local w = math.max(h, text_width + 9 * scale)
-	local pop_left = math.max(0, math.min(1, 1 - (UIElement.clock - view.pop_at) / BADGE_POP_TIME))
-	local pop_scale = 1 + 0.3 * pop_left * pop_left
-	local centre_x, centre_y = button.pos.x + button.size.h - 3 * scale, button.pos.y + 3 * scale
-	w, h = w * pop_scale, h * pop_scale
-	local x, y = centre_x - w / 2, centre_y - h / 2
-
-	set_color(TB_MENU_DEFAULT_YELLOW[1], TB_MENU_DEFAULT_YELLOW[2], TB_MENU_DEFAULT_YELLOW[3], 1)
-	draw_pill(x, y, w, h)
-	set_color(0.1, 0.1, 0, 1)
-	draw_text_angle_scale(text, centre_x - text_width * pop_scale / 2, centre_y - 24 * text_scale * pop_scale / 2,
-		0, text_scale * pop_scale, TAB_FONT)
+---@param element UIElement?
+---@return boolean
+function ChatDesktop.IsMouseOverElement(element)
+	return element ~= nil and ChatDesktop.IsMouseOver(element.pos.x, element.pos.y, element.size.w, element.size.h)
 end
 
----The tab's name above it while the mouse rests on it, in the menus' own hover popup; the open tab shows its name
----already and gets none. The popup is the menus', but shown from here: only while the tab itself is under the
----mouse (not a window on top of it), on top of the heads and badges, and not right after a press
----@param view DesktopChatTabView
----@param old DesktopChatTabView? The same tab before the bar was laid out again
-local function add_tooltip(view, old)
-	local button = view.button
-	local popup = TBMenu:displayPopup(button, view.name, true)
-	if popup == nil then
-		return
-	end
-	-- The popup's own display loop goes by where the mouse is alone
-	button.customDisplayBefore = nil
-	local pressed_here = UIElement.clock - last_press.clock < 1
-		and last_press.x >= button.pos.x and last_press.x <= button.pos.x + button.size.w
-		and last_press.y >= button.pos.y and last_press.y <= button.pos.y + button.size.h
-	view.tip = {
-		popup = popup,
-		since = old and old.tip and old.tip.since or nil,
-		held = pressed_here or (old ~= nil and old.tip ~= nil and old.tip.held),
-		shown = false,
-	}
+---Returns whether desktop chat is in use and isn't covered by a menu
+---@return boolean
+function ChatDesktop.IsAvailable()
+	return get_option("legacychat") == 0 and TB_MENU_MAIN_ISOPEN ~= 1 and TB_MENU_SPECIAL_SCREEN_ISOPEN ~= 1
 end
 
----Centred above the tab, kept inside the window
----@param view DesktopChatTabView
-local function place_tooltip(view)
-	local button, popup = view.button, view.tip.popup
-	local safe_x, _, safe_w = get_window_safe_size()
-	local margin = math.max(safe_x, WIN_W - safe_x - safe_w, 4)
-	local left = button.pos.x + (button.size.w - popup.size.w) / 2
-	left = math.max(margin, math.min(left, WIN_W - margin - popup.size.w))
-	-- A negative position is counted from the tab's right or bottom edge
-	local shift_x = left - button.pos.x
-	popup:moveTo(shift_x >= 0 and shift_x or shift_x - button.size.w, -button.size.h - popup.size.h - 5)
-	popup:updatePos()
+---@return boolean
+function ChatDesktop:areMessagesShown()
+	return #self.Rows > 0 and get_option("chat") ~= 0 and get_option("hud") ~= 0
 end
 
----@param view DesktopChatTabView
-local function update_tooltip(view)
-	local tip = view.tip
-	if not tip then
-		return
+---@param line ChatLine
+---@return ChatTextRow[]
+function ChatDesktop:getRows(line)
+	if (rowsCache[line] == nil) then
+		rowsCache[line] = ChatText.Layout(line, self.TextStyle)
 	end
-	local state = view.button.hoverState
-	if state == BTN_NONE or TB_MENU_POPUPS_DISABLED then
-		tip.since, tip.held, tip.shown = nil, false, false
-		return
-	end
-	if state == BTN_DN then
-		tip.held = true
-	end
-	tip.since = tip.since or UIElement.clock
-	local shown = not tip.held and UIElement.clock - tip.since >= TOOLTIP_DELAY
-	if shown and not tip.shown then
-		place_tooltip(view)
-	end
-	tip.shown = shown
+	return rowsCache[line]
 end
 
----@param tab DesktopChatTab
----@param old DesktopChatTabView? The same tab before the bar was laid out again
----@param interactive UIElement[] Collects the tab's buttons
----@return DesktopChatTabView
-local function build_tab(tab, old, interactive)
-	local scale = tab.h / BASE_TAB_HEIGHT
-	local is_room = tab.id == 0
-	-- As the client lays the tabs out: the open tab is wide enough for its name unless it's the room
-	local named = tab.selected and not is_room
-	local name = tab.whisper and tab.username or tab.name
-	if name == "" then
-		name = "Game"
+---Reloads all messages of the active tab
+function ChatDesktop:reloadRows()
+	self.Rows = {}
+	for _, line in ipairs(ChatManager.GetActiveLines()) do
+		for _, row in ipairs(self:getRows(line)) do
+			table.insert(self.Rows, row)
+		end
 	end
-	-- A slot is used again once its chat is closed: only the same chat carries anything over
-	if old and old.name ~= name then
-		old = nil
+	self:scrollTo(0)
+end
+
+---Scrolls the chat and updates messages holder to fit visible rows
+---@param offset integer
+function ChatDesktop:scrollTo(offset)
+	self.RowsOffset = math.max(0, math.min(#self.Rows - self.NumRows, offset))
+
+	local height = math.min(#self.Rows, self.NumRows) * self.RowHeight
+	self.MessagesElement.size.h = height + 9
+	self.MessagesElement:moveTo(nil, WIN_H - self.MessagesBottom - height - 6)
+	self:updateScrollBar()
+end
+
+---Matches scroll bar to the current chat position
+function ChatDesktop:updateScrollBar()
+	if (self.ScrollBar == nil) then
+		return
 	end
-	local button = tabs_root:addChild({
-		pos = { tab.x, tab.y },
-		size = { tab.w, tab.h },
-		interactive = true,
-		bgColor = { 0, 0, 0, 0 },
+	local scrollHolder = self.ScrollBar.parent
+	if (#self.Rows <= self.NumRows) then
+		scrollHolder.parent:hide(true)
+		return
+	end
+	scrollHolder.parent:show(true)
+
+	local height = self.NumRows * self.RowHeight - 10
+	scrollHolder:moveTo(nil, WIN_H - self.MessagesBottom - height - 5)
+	scrollHolder.size.h = height
+	self.ScrollBar.size.h = height * math.max(0.1, self.NumRows / #self.Rows)
+	local progress = 1 - self.RowsOffset / (#self.Rows - self.NumRows)
+	self.ScrollBar:moveTo(nil, (height - self.ScrollBar.size.h) * progress)
+end
+
+---Returns the first visible row and its position
+---@return integer index
+---@return number posY
+---@return integer count
+function ChatDesktop:getFirstRow()
+	local count = math.min(#self.Rows, self.NumRows)
+	return #self.Rows - count - self.RowsOffset + 1, self.MessagesElement.pos.y + 6, count
+end
+
+---Updates chat background color. Automatic is black behind light text and white behind dark text.
+function ChatDesktop:updateBackground()
+	local color = ChatText.GetOptionColor("chatbackgroundcolor")
+	if (color == nil) then
+		local textColor = ChatText.GetOptionColor("chattextcolor")
+		local firstRow, _, count = self:getFirstRow()
+		local lightness = 0
+		for i = firstRow, firstRow + count - 1 do
+			local rowColor = textColor or ChatText.GetColor(self.Rows[i])
+			lightness = lightness + 0.2126 * rowColor[1] + 0.7152 * rowColor[2] + 0.0722 * rowColor[3]
+		end
+		color = lightness / count > 0.5 and UICOLORBLACK or UICOLORWHITE
+	end
+	self.MessagesElement.bgColor = { color[1], color[2], color[3], math.min(get_option("chatbackground"), 100) / 100 }
+end
+
+---Creates messages holder
+function ChatDesktop:spawnMessages()
+	self.MessagesElement = UIElement.new({
+		globalid = self.MessagesGlobalid,
+		pos = { self.PosX - 6, 0 },
+		size = { self.TextStyle.width + 12, 0 },
+		bgColor = { 1, 1, 1, 0 },
+		shapeType = ROUNDED,
+		rounded = 5
 	})
-	button:addMouseHandlers(function()
-		last_press.x, last_press.y, last_press.clock = MOUSE_X, MOUSE_Y, UIElement.clock
-	end, function()
-		select_desktop_chat_tab(tab.id)
+	self.MessagesElement:addCustomDisplay(function() self:updateBackground() end, true)
+	self.MessagesElement:addChild({}):addCustomDisplay(true, function()
+		local textColor = ChatText.GetOptionColor("chattextcolor")
+		local nameColor = ChatText.GetOptionColor("chatnamecolor")
+		local hoveredLink = self.HoveredRun and self.HoveredRun.link
+		local firstRow, posY, count = self:getFirstRow()
+		for i = 0, count - 1 do
+			local row = self.Rows[firstRow + i]
+			ChatText.Draw(row, self.PosX, posY + i * self.RowHeight, self.TextStyle, ChatText.GetColor(row), 1, textColor, nameColor, hoveredLink)
+		end
 	end)
-	table.insert(interactive, button)
-
-	---@type DesktopChatTabView
-	local view = {
-		button = button, name = name, username = tab.whisper and tab.username or nil, named = named,
-		x = tab.x, reveal = 1, pop_at = old and old.pop_at or -1e9, unread = old and old.unread or nil,
-		selected = tab.selected,
-	}
-	if named then
-		-- The open tab: its head on a red disc, like the room icon when the room is open, and its name beside it
-		view.pill = button:addChild({
-			pos = { 0, 0 }, size = { tab.h, tab.h }, shapeType = ROUNDED, rounded = tab.h / 2, bgColor = table.clone(RED),
-		})
-	end
-
-	local has_head = tab.whisper and has_head_texture(tab.username)
-	if is_room then
-		view.disc = button:addChild({
-			pos = { 0, 0 }, size = { tab.h, tab.h }, shapeType = ROUNDED, rounded = tab.h / 2, bgColor = { 1, 1, 1, 1 },
-		})
-		local icon = 16 * scale
-		view.room_icon = view.disc:addChild({
-			pos = { (tab.h - icon) / 2, (tab.h - icon) / 2 }, size = { icon, icon },
-			bgImage = TB_MENU_FRIENDS_BUTTON, imageColor = { 1, 1, 1, 1 },
-		})
-	elseif has_head then
-		if not named then
-			-- A pixel smaller than the head, so none of it shows round the edge
-			local disc = tab.h - 2 * scale
-			view.disc = button:addChild({
-				pos = { scale, scale }, size = { disc, disc }, shapeType = ROUNDED, rounded = disc / 2, bgColor = HEAD_DISC_COLOUR,
-			})
-		end
-		-- The head ball fills 5/6 of its avatar box, so a box about 1.15 times the tab makes the head just cover its grey disc.
-		-- A larger box rather than a closer camera, which would bulge the head. It hangs over the tab's edges
-		-- The open tab's head is drawn in a box the size of the tab, which leaves an even edge of its red disc round it
-		view.head_over = named and 0 or math.floor(tab.h * dpi * 0.075 + 0.5) / dpi
-		view.head = get_head(tab.username)
-		place_head(view.head, get_head_box(tab.x, tab, view.head_over))
-	else
-		-- No head to show (a plain head would look the same for everyone): a grey disc with the name's initial
-		local size = named and tab.h - 4 * scale or tab.h
-		local disc = button:addChild({
-			pos = { (tab.h - size) / 2, (tab.h - size) / 2 }, size = { size, size },
-			shapeType = ROUNDED, rounded = size / 2, bgColor = table.clone(ROOM_IDLE_COLOUR),
-		})
-		view.letter_disc = disc
-		-- Measured on screen: a capital in this font draws a pixel left of centre in its box
-		view.letter = disc:addChild({ pos = { scale, 0 }, size = { size, size }, uiColor = table.clone(ROOM_IDLE_ICON) })
-		view.letter:addAdaptedText(false, utf8.upper(utf8.sub(name, 1, 1)), nil, nil, TAB_FONT, CENTERMID, 0.6, 0.6)
-	end
-
-	if named then
-		-- As drawn on the design canvas, at the game's size: name 5 px after the head, then a 15 px grey disc with the
-		-- menus' white cross, 5 px after the name
-		local close_size = 15 * scale
-		local text_width = get_string_length(name, TAB_FONT) * TAB_TEXT_SCALE
-		view.label = button:addChild({
-			pos = { tab.h + 5 * scale, 0 },
-			-- As wide as the name, with a pixel or two to spare so it's never cut short; a little shorter than the tab:
-			-- this font sits low, and centring in a shorter box lifts it to the middle
-			size = { text_width + 3 * scale, tab.h - 3 * scale },
-			uiColor = table.clone(NAME_RED),
-		})
-		view.label:addAdaptedText(false, name, nil, nil, TAB_FONT, LEFTMID, TAB_TEXT_SCALE, TAB_TEXT_SCALE)
-
-		if tab.closable then
-			-- Right after the name, the same gap from it as the name has from the head's red ring (6 px, measured on screen)
-			local close_x = math.min(view.label.shift.x + text_width + 5 * scale, tab.w - close_size)
-			local close = button:addChild({
-				pos = { close_x, (tab.h - close_size) / 2 },
-				size = { close_size, close_size },
-				interactive = true,
-				shapeType = ROUNDED,
-				rounded = close_size / 2,
-				bgColor = table.clone(CLOSE_GREY),
-				hoverColor = table.clone(CLOSE_HOVER_GREY),
-				pressedColor = table.clone(CLOSE_PRESSED_GREY),
-			})
-			-- The cross drawn as two lines: the menus' cross texture shrunk this small loses its strokes
-			local arm = 3.2 * scale
-			close:addCustomDisplay(false, function()
-				local cx, cy = close.pos.x + close.size.w / 2, close.pos.y + close.size.h / 2
-				set_color(1, 1, 1, view.reveal)
-				draw_line(cx - arm, cy - arm, cx + arm, cy + arm, 1.7 * scale)
-				draw_line(cx - arm, cy + arm, cx + arm, cy - arm, 1.7 * scale)
-			end)
-			close:addMouseUpHandler(function()
-				close_chat_tab(tab.id)
-			end)
-			view.close = close
-			table.insert(interactive, close)
-		end
-	end
-
-	if old then
-		-- Laid out again under the mouse: still hovered, without waiting for the mouse to move
-		if old.button.hoverState ~= BTN_NONE and MOUSE_X > tab.x and MOUSE_X < tab.x + tab.w
-			and MOUSE_Y > tab.y and MOUSE_Y < tab.y + tab.h then
-			button.hoverState, button.hoverClock = BTN_HVR, old.button.hoverClock
-		end
-		if not UIElement.lightUIMode then
-			if old.x ~= tab.x then
-				view.slide_from, view.slide_at = old.x, UIElement.clock
-			end
-			if named and not old.named then
-				view.reveal_at = UIElement.clock
-			end
-		end
-	end
-	if not named then
-		add_tooltip(view, old)
-	end
-	return view
 end
 
----Other windows and popups are drawn over the bar, so they take the mouse first: buttons are asked newest first,
----and these are put back as the oldest
----@param interactive UIElement[]
-local function lower_input_priority(interactive)
-	local ours = {}
-	for _, element in ipairs(interactive) do
-		ours[element] = true
+---Finds a link or an emoji under the cursor
+function ChatDesktop:updateHoveredRun()
+	self.HoveredRun = nil
+	if (not self:areMessagesShown() or self.EmojiPicker ~= nil or ChatDesktop.IsMouseOverElement(self.SuggestionsHolder)) then
+		return
 	end
-	local others = {}
-	for _, element in ipairs(UIMouseHandler) do
-		if not ours[element] then
-			table.insert(others, element)
-		end
+	local firstRow, posY, count = self:getFirstRow()
+	local hoveredRow = math.floor((MOUSE_Y - posY) / self.RowHeight)
+	if (MOUSE_X < self.PosX or hoveredRow < 0 or hoveredRow >= count) then
+		return
 	end
-	for i = #UIMouseHandler, 1, -1 do
-		UIMouseHandler[i] = nil
-	end
-	for _, element in ipairs(interactive) do
-		table.insert(UIMouseHandler, element)
-	end
-	for _, element in ipairs(others) do
-		table.insert(UIMouseHandler, element)
+	local run = ChatText.GetRunAt(self.Rows[firstRow + hoveredRow], MOUSE_X - self.PosX)
+	if (run ~= nil and (run.link or run.emoji)) then
+		self.HoveredRun = run
 	end
 end
 
----@param tabs table<integer, DesktopChatTab>
----@param key string
-local function build_tabs(tabs, key)
-	local old_views = tab_views
-	if tabs_root then
-		tabs_root:kill()
-	end
-	tab_views, layout_key = {}, key
-	dpi = math.max(1, get_option("highdpi") / 10)
-	tabs_root = UIElement:new({ globalid = GLOBAL_ID, pos = { 0, 0 }, size = { WIN_W, WIN_H } })
-	local interactive = {}
-	for i = 1, MAX_TABS do
-		local tab = tabs[i]
-		if tab then
-			tab_views[i] = build_tab(tab, old_views[i], interactive)
-		end
-	end
-	lower_input_priority(interactive)
-	-- Heads of chats that were closed, or whose texture is gone
-	for username, head in pairs(heads) do
-		local used = false
-		for _, view in pairs(tab_views) do
-			used = used or view.head == head
-		end
-		if not used then
-			head.holder:kill()
-			heads[username] = nil
-		end
-	end
-	set_under_pass_hooked(true)
+---Displays emoji code above the emoji under the cursor
+function ChatDesktop:drawEmojiCode()
+	local code = self.HoveredRun.emoji.code
+	local _, posY = self:getFirstRow()
+	local x = self.PosX + self.HoveredRun.x
+	local y = posY + math.floor((MOUSE_Y - posY) / self.RowHeight) * self.RowHeight - 28
+	set_color(unpack(TB_MENU_DEFAULT_DARKEST_COLOR))
+	draw_quad(x, y, get_string_length(code, FONTS.SMALL) + 16, 24)
+	set_color(1, 1, 1, 1)
+	draw_text_angle_scale(code, x + 8, y + 3, 0, 1, FONTS.SMALL)
 end
 
----Changes only when a tab is added, closed, renamed, moved, resized or opened
----@param tabs table<integer, DesktopChatTab>
+---Gives keyboard focus back to the input field
+function ChatDesktop:focusInput()
+	for _, v in ipairs(UIKeyboardHandler) do
+		v.keyboard = v.permanentListener
+	end
+	self.InputField.keyboard = true
+	self.InputField:enableMenuKeyboard()
+	disable_camera_movement()
+end
+
+---Clicking on anything removes keyboard focus, make sure we keep it for clicks on the chat itself
+function ChatDesktop:updateFocus()
+	if (self.InputField.keyboard) then
+		self.HasFocus = true
+		return
+	elseif (not self.HasFocus) then
+		return
+	end
+	self.HasFocus = false
+	for _, v in ipairs(UIKeyboardHandler) do
+		if (v.keyboard and not v.permanentListener) then
+			return
+		end
+	end
+	-- Tabs are right below the input field
+	local inputPos = self.InputHolder.pos
+	if (self.EmojiPicker ~= nil or ChatDesktop.IsMouseOverElement(self.SuggestionsHolder) or ChatDesktop.IsMouseOverElement(self.ScrollBar.parent) or
+		ChatDesktop.IsMouseOver(inputPos.x, inputPos.y, self.Width, self.InputHeight + 32)) then
+		self:focusInput()
+	end
+end
+
+---@param text string
+---@param index integer? Cursor position, defaults to the end of the text
+function ChatDesktop:setInputText(text, index)
+	self.InputField.textfieldstr[1] = text
+	self.InputField.textfieldindex = index or utf8.safe_len(text)
+	self.InputField.textInputCustom()
+end
+
+---Returns input text and cursor position in bytes
 ---@return string
-local layout_values, layout_values_key = {}, nil
-local function get_layout_key(tabs)
-	-- Same tabs with the same values as last time: same key, without building it again
-	local v = layout_values
-	if layout_values_key then
-		local same, n = true, 0
-		for i = 1, MAX_TABS do
-			local tab = tabs[i]
-			if tab then
-				local base = n * 9
-				if v[base + 1] ~= i or v[base + 2] ~= tab.name or v[base + 3] ~= tab.whisper or v[base + 4] ~= tab.closable
-					or v[base + 5] ~= tab.x or v[base + 6] ~= tab.y or v[base + 7] ~= tab.w or v[base + 8] ~= tab.h
-					or v[base + 9] ~= (tab.selected and i > 1) then
-					same = false
-					break
-				end
-				n = n + 1
-			end
-		end
-		if same and n == v.count then
-			return layout_values_key
-		end
-	end
-	local n = 0
-	for i = 1, MAX_TABS do
-		local tab = tabs[i]
-		if tab then
-			local base = n * 9
-			v[base + 1], v[base + 2], v[base + 3], v[base + 4] = i, tab.name, tab.whisper, tab.closable
-			v[base + 5], v[base + 6], v[base + 7], v[base + 8] = tab.x, tab.y, tab.w, tab.h
-			-- The room looks the same laid out open or not; any other tab shows its name while it's open
-			v[base + 9] = tab.selected and i > 1
-			n = n + 1
-		end
-	end
-	v.count = n
-	local parts = {}
-	for i = 1, MAX_TABS do
-		local tab = tabs[i]
-		if tab then
-			parts[#parts + 1] = table.concat({
-				i,
-				tab.name,
-				tostring(tab.whisper),
-				tostring(tab.closable),
-				tab.x,
-				tab.y,
-				tab.w,
-				tab.h,
-				tostring(tab.selected and i > 1),
-			}, ":")
-		end
-	end
-	layout_values_key = table.concat(parts, "|")
-	return layout_values_key
+---@return integer
+function ChatDesktop:getInputText()
+	local text = self.InputField.textfieldstr[1]
+	return text, #utf8.safe_sub(text, 0, self.InputField.textfieldindex)
 end
 
----Slides the tab toward its place and fades the open tab's name in, for a moment after the bar is laid out again
----@param view DesktopChatTabView
----@param tab DesktopChatTab
-local function update_tab_motion(view, tab)
-	local x = tab.x
-	if view.slide_at then
-		local left = 1 - (UIElement.clock - view.slide_at) / SLIDE_TIME
-		if left <= 0 then
-			view.slide_at = nil
+---Requests new suggestions after user's done typing
+function ChatDesktop:onInputChanged()
+	-- Message length limit is in bytes, text field only checks the number of symbols
+	local text = ChatManager.TrimText(self.InputField.textfieldstr[1])
+	self.InputField.textfieldstr[1] = text
+	self.InputField.textfieldindex = math.min(self.InputField.textfieldindex, utf8.safe_len(text))
+	self:destroySuggestions()
+	self.SuggestionsClock = UIElement.clock + self.SuggestionsDelay
+	self.SuggestionsForced = false
+end
+
+---@param key integer
+function ChatDesktop:onInputKey(key)
+	if (key == 13 or key == 271) then -- enter
+		self.EnterPressed = true
+	elseif (key == 273 or key == 274) then -- arrow up / down
+		self:setInputText(ChatManager.StepHistory(key == 273))
+	elseif (key == 275 or key == 276) then -- arrow right / left
+		self:onInputChanged()
+	elseif (key == 9) then -- tab
+		local text, cursor = self:getInputText()
+		local completed, newCursor = ChatSuggestions.Complete(ChatSuggestions.Get(text, cursor, true), text, cursor)
+		if (completed ~= nil and #completed <= ChatManager.GetMaxLength(completed)) then
+			self:setInputText(completed, utf8.safe_len(completed:sub(1, newCursor)))
+		end
+		self:destroySuggestions()
+		self.SuggestionsClock = 0
+		self.SuggestionsForced = true
+	end
+end
+
+---Creates chat input field
+function ChatDesktop:spawnInput()
+	self.InputHolder = self.MainElement:addChild({
+		pos = { self.PosX, WIN_H - self.InputBottom - self.InputHeight },
+		size = { self.Width, self.InputHeight },
+		shapeType = ROUNDED,
+		rounded = 4
+	})
+	local inputField = TBMenu:spawnTextField2(self.InputHolder, nil, nil, "Type a message...", {
+		fontId = FONTS.SMALL,
+		textAlign = LEFTMID,
+		textColor = { 0.13, 0.13, 0.13, 1 },
+		maxLength = ChatManager.MaxLength,
+		inputType = KEYBOARD_INPUT.DEFAULT,
+		returnKeyType = KEYBOARD_RETURN.SEND
+	})
+	self.InputField = inputField
+
+	local inputBackground, inputOutline = inputField.parent, inputField.parent.parent
+	inputBackground.bgColor = UICOLORWHITE
+	inputBackground.hoverColor = UICOLORWHITE
+	inputBackground.pressedColor = UICOLORWHITE
+	inputOutline:addCustomDisplay(function()
+		inputOutline.bgColor = inputField.keyboard and TB_MENU_DEFAULT_BG_COLOR or TB_MENU_DEFAULT_INACTIVE_COLOR
+	end, true)
+	inputField:moveTo(7)
+	inputField.size.w = self.Width - self.InputHeight - 14
+	inputField.size.h = inputField.size.h - 3
+
+	-- By default text fields treat multiple symbols as autocorrection and replace the last word with them
+	inputField.textInput = function(input) inputField:textfieldUpdate(input) end
+	inputField:addInputCallback(function() self:onInputChanged() end)
+	inputField:addKeyboardHandlers(function(key) self:onInputKey(key) end)
+	inputField:addEnterAction(function()
+		-- Enter key may have been pressed before we opened the chat
+		if (self.EnterPressed) then
+			local text = inputField.textfieldstr[1]
+			self:close()
+			ChatManager.Send(text)
+		end
+	end)
+
+	local emojiButton = self.InputHolder:addChild({
+		pos = { -self.InputHeight, 0 },
+		size = { self.InputHeight, self.InputHeight },
+		interactive = true,
+		bgColor = { 1, 1, 1, 0 },
+		hoverColor = TB_MENU_DEFAULT_LIGHTER_COLOR,
+		pressedColor = TB_MENU_DEFAULT_DARKEST_COLOR
+	}, true)
+	emojiButton:addChild({
+		shift = { 5, 5 },
+		bgImage = ChatEmoji.Folder .. ChatEmoji.Get(ChatEmoji.ButtonCode).file
+	})
+	emojiButton:addMouseUpHandler(function() self:spawnEmojiPicker() end)
+end
+
+function ChatDesktop:destroyEmojiPicker()
+	if (self.EmojiPicker ~= nil) then
+		self.EmojiPicker:kill()
+		self.EmojiPicker = nil
+	end
+end
+
+---Displays emoji picker above the input field
+function ChatDesktop:spawnEmojiPicker()
+	self:destroySuggestions()
+	-- Fullscreen overlay so that clicking anywhere closes the picker
+	self.EmojiPicker = self.MainElement:addChild({ interactive = true })
+	self.EmojiPicker:addMouseUpHandler(function() self:destroyEmojiPicker() end)
+
+	local width, height = ChatEmoji.GetPickerSize()
+	local posX = math.max(8, self.PosX + self.Width - width)
+	local posY = math.max(8, self.InputHolder.pos.y - height - 8)
+	ChatEmoji.SpawnPicker(self.EmojiPicker, posX, posY, 1, function(emoji)
+		local text, cursor = self:getInputText()
+		if (#text + #emoji.code <= ChatManager.GetMaxLength(text)) then
+			self:setInputText(text:sub(1, cursor) .. emoji.code .. text:sub(cursor + 1), self.InputField.textfieldindex + #emoji.code)
+		end
+		self:destroyEmojiPicker()
+	end, true)
+end
+
+function ChatDesktop:destroySuggestions()
+	self.SuggestionsClock = nil
+	if (self.SuggestionsHolder ~= nil) then
+		self.SuggestionsHolder:kill()
+		self.SuggestionsHolder = nil
+	end
+end
+
+---Displays suggestions for the current input
+function ChatDesktop:spawnSuggestions()
+	self:destroySuggestions()
+	local text, cursor = self:getInputText()
+	local suggestions = ChatSuggestions.Get(text, cursor, self.SuggestionsForced)
+	if (#suggestions == 0) then
+		return
+	end
+
+	local elementHeight = self.SuggestionHeight
+	local inputPos = self.InputHolder.pos
+	local numVisible = math.max(1, math.min(#suggestions, self.MaxSuggestions, math.floor((inputPos.y - 16) / elementHeight)))
+	local height = numVisible * elementHeight + 8
+	self.SuggestionsHolder = self.MainElement:addChild({
+		pos = { inputPos.x, inputPos.y - height },
+		size = { self.Width, height },
+		bgColor = TB_MENU_DEFAULT_BG_COLOR
+	})
+	local toReload, _, _, listingView, listingHolder = TBMenu:prepareScrollableList(self.SuggestionsHolder, 4, 4, self.ScrollBarSize, TB_MENU_DEFAULT_BG_COLOR)
+	local listElements = {}
+	for _, suggestion in ipairs(suggestions) do
+		local suggestionHolder = listingHolder:addChild({
+			pos = { 0, #listElements * elementHeight },
+			size = { listingHolder.size.w, elementHeight }
+		})
+		table.insert(listElements, suggestionHolder)
+		local suggestionButton = suggestionHolder:addChild({
+			pos = { 6, 2 },
+			size = { suggestionHolder.size.w - 6, elementHeight - 4 },
+			interactive = true,
+			bgColor = TB_MENU_DEFAULT_DARKER_COLOR,
+			hoverColor = TB_MENU_DEFAULT_LIGHTER_COLOR,
+			pressedColor = TB_MENU_DEFAULT_BG_COLOR,
+			shapeType = ROUNDED,
+			rounded = 4
+		})
+		suggestionButton:addChild({ shift = { 10, 0 } }):addAdaptedText(true, suggestion.text, nil, nil, FONTS.SMALL, LEFTMID, 1, 1)
+		suggestionButton:addMouseUpHandler(function()
+			if (#suggestion.fill <= ChatManager.MaxLength) then
+				self:setInputText(suggestion.fill)
+			end
+		end)
+		suggestionHolder:hide()
+	end
+
+	---Regular lists rely on top and bottom bars to cover partially visible elements, we don't have the space for that. \
+	---Only display elements that fit completely.
+	---@param enabled UIElement[]
+	listingView.reloadListElements = function(_, _, _, _, enabled)
+		for i = #enabled, 1, -1 do
+			enabled[i]:hide(true)
+			table.remove(enabled, i)
+		end
+		local offset = -listingHolder.shift.y - listingHolder.size.h
+		local first = math.floor(offset / elementHeight + 0.5)
+		for i = first + 1, math.min(first + numVisible, #listElements) do
+			listElements[i]:moveTo(0, (i - 1 - first) * elementHeight + offset)
+			listElements[i]:show(true)
+			table.insert(enabled, listElements[i])
+		end
+		toReload:reload()
+	end
+	local scrollBar = TBMenu:spawnScrollBar(listingHolder, #listElements, elementHeight)
+	scrollBar:makeScrollBar(listingHolder, listElements, toReload)
+	if (#suggestions <= numVisible) then
+		scrollBar:hide(true)
+	end
+end
+
+---Creates chat scroll bar. \
+---Messages aren't UIElements so we can't use a regular scrollable list here.
+function ChatDesktop:spawnScrollBar()
+	local scrollBackground = self.MainElement:addChild({
+		pos = { self.PosX + self.Width - self.ScrollBarSize, 0 },
+		size = { self.ScrollBarSize, WIN_H }
+	})
+	local scrollHolder = scrollBackground:addChild({
+		pos = { self.ScrollBarSize / 4, 0 },
+		size = { self.ScrollBarSize / 2, 0 }
+	})
+	self.ScrollBar = scrollHolder:addChild({
+		interactive = true,
+		bgColor = { 0, 0, 0, 0.3 },
+		hoverColor = { 0, 0, 0, 0.5 },
+		pressedColor = { 1, 1, 1, 0.6 },
+		shapeType = ROUNDED,
+		rounded = 10
+	})
+	local grabOffset = 0
+	self.ScrollBar:addMouseHandlers(function(_, _, y)
+			grabOffset = y - self.ScrollBar.pos.y
+		end, nil, function(_, y)
+			if (self.ScrollBar.hoverState == BTN_DN) then
+				local progress = (y - grabOffset - scrollHolder.pos.y) / (scrollHolder.size.h - self.ScrollBar.size.h)
+				self:scrollTo(math.floor((1 - progress) * (#self.Rows - self.NumRows) + 0.5))
+			end
+		end)
+	self:updateScrollBar()
+end
+
+---Opens the chat
+---@param text string? Initial input text
+function ChatDesktop:open(text)
+	if (self.MainElement ~= nil) then
+		self:focusInput()
+		return
+	elseif (not self.IsAvailable()) then
+		return
+	end
+	self.MainElement = UIElement.new({ globalid = self.Globalid, pos = { 0, 0 }, size = { WIN_W, WIN_H } })
+	self:spawnScrollBar()
+	self:spawnInput()
+	self:setInputText(text ~= nil and text ~= "" and text or self.Draft)
+	self.Draft = ""
+	self.EnterPressed = false
+	self:focusInput()
+end
+
+---Closes the chat
+---@param keepDraft boolean? Whether to restore current input text when the chat is opened again
+function ChatDesktop:close(keepDraft)
+	if (self.MainElement == nil) then
+		return
+	end
+	self.Draft = keepDraft and self.InputField.textfieldstr[1] or ""
+	if (self.InputField.keyboard) then
+		enable_camera_movement()
+	end
+	self:destroySuggestions()
+	self.MainElement:kill()
+	self.MainElement, self.InputHolder, self.InputField, self.ScrollBar, self.EmojiPicker = nil, nil, nil, nil, nil
+	self.HasFocus = false
+	self:scrollTo(0)
+end
+
+---Rebuilds the chat for the current resolution
+function ChatDesktop:reload()
+	self:close(true)
+	self.Width = math.max(80, math.min(540, WIN_W - 200))
+	self.TextStyle.width = self.Width - self.ScrollBarSize
+	rowsCache = setmetatable({}, { __mode = "k" })
+	if (self.MessagesElement ~= nil) then
+		self.MessagesElement:kill()
+	end
+	self:spawnMessages()
+	self:reloadRows()
+end
+
+---Main update loop
+function ChatDesktop:update()
+	local isAvailable = self.IsAvailable()
+	if (self.MainElement ~= nil) then
+		if (not isAvailable) then
+			self:close(true)
 		else
-			-- Fast at first, settling at the end
-			x = snap(tab.x + (view.slide_from - tab.x) * left ^ 3)
-		end
-	end
-	if x ~= view.x then
-		view.x = x
-		view.button:moveTo(x, nil)
-		if view.head then
-			place_head(view.head, get_head_box(x, tab, view.head_over))
-		end
-	end
-	if view.reveal_at then
-		local shown = (UIElement.clock - view.reveal_at) / SLIDE_TIME
-		if shown >= 1 then
-			view.reveal_at, shown = nil, 1
-		end
-		view.reveal = shown
-	else
-		view.reveal = 1
-	end
-end
-
----Colours and dimming that follow the open tab, unread messages and the mouse, every frame
----@param view DesktopChatTabView
----@param tab DesktopChatTab
-local function update_tab_colours(view, tab)
-	local state = view.button.hoverState
-	local active = tab.selected or tab.unread > 0
-	local lively = active or state ~= BTN_NONE
-	-- A dimmed chat lights up under the mouse; one that's already lit darkens instead
-	local shade = 1
-	if active and state ~= BTN_NONE then
-		shade = state == BTN_DN and PRESS_SHADE or HOVER_SHADE
-	end
-	if view.room_icon then
-		local disc, icon = view.disc.bgColor, view.room_icon.imageColor
-		local from, ink = tab.selected and RED or ROOM_IDLE_COLOUR, tab.selected and WHITE or ROOM_IDLE_ICON
-		local alpha = lively and 1 or IDLE_ROOM_ALPHA
-		disc[1], disc[2], disc[3], disc[4] = from[1] * shade, from[2] * shade, from[3] * shade, alpha
-		icon[1], icon[2], icon[3], icon[4] = ink[1], ink[2], ink[3], alpha
-	end
-	if view.letter_disc then
-		local disc, ink = view.letter_disc.bgColor, view.letter.uiColor
-		local alpha = lively and 1 or IDLE_ROOM_ALPHA
-		disc[1], disc[2], disc[3], disc[4] = ROOM_IDLE_COLOUR[1] * shade, ROOM_IDLE_COLOUR[2] * shade, ROOM_IDLE_COLOUR[3] * shade, alpha
-		ink[4] = alpha
-	end
-	if view.pill then
-		local pill = view.pill.bgColor
-		pill[1], pill[2], pill[3] = RED[1] * shade, RED[2] * shade, RED[3] * shade
-	end
-	if view.label then
-		view.label.uiColor[4] = view.reveal
-	end
-	if view.close then
-		view.close.bgColor[4], view.close.hoverColor[4], view.close.pressedColor[4] = view.reveal, view.reveal, view.reveal
-	end
-	if view.head then
-		for _, object in ipairs(view.head.objects) do
-			local colour = object.bgColor
-			colour[1], colour[2], colour[3], colour[4] = shade, shade, shade, lively and 1 or IDLE_HEAD_ALPHA
-		end
-	end
-end
-
-local function on_pre_draw()
-	local is_enabled = get_option("legacychat") ~= 1
-		and TB_MENU_MAIN_ISOPEN ~= 1
-		and TB_MENU_SPECIAL_SCREEN_ISOPEN ~= 1
-	---@type table<integer, DesktopChatTab>?
-	local tabs = get_desktop_chat_tabs(is_enabled)
-	if not is_enabled or not tabs or next(tabs) == nil then
-		if tabs_root then
-			destroy_tabs()
-		end
-		return
-	end
-
-	if heads_stale then
-		-- A head that has arrived since replaces the tab's initial, one that's gone is replaced by it
-		heads_stale, head_textures = false, {}
-		for _, view in pairs(tab_views) do
-			if view.username and has_head_texture(view.username) ~= (view.head ~= nil) then
-				layout_key = nil
+			self:updateFocus()
+			if (self.SuggestionsClock ~= nil and self.EmojiPicker == nil and UIElement.clock >= self.SuggestionsClock) then
+				self:spawnSuggestions()
 			end
 		end
 	end
-
-	local key = get_layout_key(tabs)
-	if layout_key ~= key then
-		build_tabs(tabs, key)
-	end
-
-	for i, view in pairs(tab_views) do
-		local tab = tabs[i]
-		update_tab_motion(view, tab)
-		update_tab_colours(view, tab)
-		update_tooltip(view)
-		-- No pop for messages that were already unread when the tab appeared, or with the light UI setting
-		if view.unread and tab.unread > view.unread and not UIElement.lightUIMode then
-			view.pop_at = UIElement.clock
-		end
-		view.unread, view.selected = tab.unread, tab.selected
-	end
+	self:updateHoveredRun()
+	ChatDesktopTabs:toggle(isAvailable and (self.MainElement ~= nil or get_option("hud") ~= 0))
 end
 
-local function draw_bar()
-	UIElement.drawVisuals(GLOBAL_ID)
-end
-
-local function draw_heads()
-	if not heads_root then
+---Handles mouse clicks that weren't used by UIElements
+---@param button integer
+---@return integer?
+function ChatDesktop:onMouseDown(button)
+	if (not self.IsAvailable()) then
 		return
 	end
-	-- Viewports can be drawn before anything has moved the elements into place
-	heads_root:updatePos()
-	UIElement3D.drawViewport(GLOBAL_ID)
-end
-
----Unread badges, then the hovered tab's name over them
-local function draw_marks()
-	for _, view in pairs(tab_views) do
-		draw_badge(view, view.button.size.h / BASE_TAB_HEIGHT)
-	end
-	for _, view in pairs(tab_views) do
-		if view.tip and view.tip.shown then
-			local popup = view.tip.popup
-			popup:display()
-			for _, child in ipairs(popup.child) do
-				child:display()
-			end
+	if (button == 1 and self.HoveredRun ~= nil and self.HoveredRun.link) then
+		ChatText.OpenLink(self.HoveredRun)
+		return 1
+	elseif (self.MainElement ~= nil and (button == 4 or button == 5)) then
+		if (self.HasFocus) then
+			self:focusInput()
+		end
+		if (#self.Rows > self.NumRows and self.EmojiPicker == nil and not ChatDesktop.IsMouseOverElement(self.SuggestionsHolder) and
+			ChatDesktop.IsMouseOver(0, self.MessagesElement.pos.y, self.PosX + self.Width, self.MessagesElement.size.h)) then
+			self:scrollTo(self.RowsOffset + (button == 4 and 3 or -3))
+			return 1
 		end
 	end
 end
 
----The client's pass for HUD that sits under the rest of the Lua UI: tabs, then heads, then badges over the heads
----@param phase integer
-on_draw2d_under = function(phase)
-	if not tabs_root then
+---Closes the topmost chat element
+---@return integer?
+function ChatDesktop:onEscape()
+	if (self.MainElement == nil or not self.IsAvailable() or not self.InputField.keyboard) then
 		return
 	end
-	if phase == 0 then
-		draw_bar()
-	elseif phase == 1 then
-		draw_heads()
+	if (self.EmojiPicker ~= nil) then
+		self:destroyEmojiPicker()
+	elseif (self.SuggestionsHolder ~= nil) then
+		self:destroySuggestions()
 	else
-		draw_marks()
+		self:close()
 	end
+	return 1
 end
 
--- Clients without that pass: the bar in the usual passes, where the heads come last and cover the badges' corners
-local function on_draw2d()
-	if tabs_root then
-		draw_bar()
-		draw_marks()
+ChatManager.Listen(ChatDesktop.HookName, function(event, value)
+	if (event == "message" and value.tab == ChatManager.ActiveTab) then
+		local rows = ChatDesktop:getRows(value)
+		for _, row in ipairs(rows) do
+			table.insert(ChatDesktop.Rows, row)
+		end
+		-- Don't move the messages if we're scrolled up
+		ChatDesktop:scrollTo(ChatDesktop.RowsOffset > 0 and ChatDesktop.RowsOffset + #rows or 0)
+	elseif (event == "removed" and value.tab == ChatManager.ActiveTab) then
+		while (ChatDesktop.Rows[1] ~= nil and ChatDesktop.Rows[1].line == value) do
+			table.remove(ChatDesktop.Rows, 1)
+		end
+	elseif (event == "active" or event == "cleared") then
+		ChatDesktop:reloadRows()
 	end
-end
+end)
+ChatDesktop:reload()
 
-local function on_draw_viewport()
-	if tabs_root then
-		draw_heads()
+add_hook("resolution_changed", ChatDesktop.HookName, function() ChatDesktop:reload() end)
+add_hook("pre_draw", ChatDesktop.HookName, function() ChatDesktop:update() end)
+add_hook("draw2d_under", ChatDesktop.HookName, function(phase)
+	if (get_option("legacychat") ~= 0) then
+		return
 	end
-end
-
-local function on_unload()
-	destroy_tabs(true)
-	get_desktop_chat_tabs(false)
-end
-
-add_hook("pre_draw", HOOK_SET, on_pre_draw)
--- Clients that don't know the event refuse the hook
-has_under_pass = pcall(add_hook, "draw2d_under", HOOK_SET, on_draw2d_under)
-if has_under_pass then
-	remove_hook("draw2d_under", HOOK_SET)
-else
-	add_hook("draw2d", HOOK_SET, on_draw2d)
-	add_hook("draw_viewport", HOOK_SET, on_draw_viewport)
-end
-add_hook("resolution_changed", HOOK_SET, function()
-	destroy_tabs(true)
+	if (phase == 0 and ChatDesktop:areMessagesShown()) then
+		UIElement.drawVisuals(ChatDesktop.MessagesGlobalid)
+	end
+	ChatDesktopTabs:draw(phase)
 end)
--- The bar is laid out again for the new game; the heads stay loaded, so a round's start doesn't stall on them
-add_hook("new_game", HOOK_SET, function()
-	destroy_tabs()
+add_hook("draw2d", ChatDesktop.HookName, function()
+	UIElement.drawVisuals(ChatDesktop.Globalid)
+	if (ChatDesktop.HoveredRun ~= nil) then
+		if (ChatDesktop.HoveredRun.link) then
+			set_mouse_cursor(1)
+		else
+			ChatDesktop:drawEmojiCode()
+		end
+	end
 end)
--- Only a note to look again: a download callback isn't a safe place to do more
-add_hook("downloader_complete", HOOK_SET, function()
-	heads_stale = true
+add_hook("mouse_button_down", ChatDesktop.HookName, function(button) return ChatDesktop:onMouseDown(button) end)
+add_hook("key_up", ChatDesktop.HookName, function(key)
+	if (key == get_option("chattoggle") and not TB_MENU_INPUT_ISACTIVE and ChatDesktop.IsAvailable()) then
+		ChatDesktop.NumRows = ChatDesktop.NumRows == ChatDesktop.MaxRows and ChatDesktop.MaxRowsShort or ChatDesktop.MaxRows
+		ChatDesktop:scrollTo(ChatDesktop.RowsOffset)
+	end
 end)
-add_hook("unload", HOOK_SET, on_unload)
+add_hook("chat_close", ChatDesktop.HookName, function() return ChatDesktop:onEscape() end)
+-- Game stops displaying its own chat once this hook is set
+add_hook("chat_open", ChatDesktop.HookName, function(text) ChatDesktop:open(text) end)

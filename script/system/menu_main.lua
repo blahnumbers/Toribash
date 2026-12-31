@@ -16,7 +16,7 @@ TB_MENU_DEBUG = get_option("menudebug") == 1
 if (TB_MENU_DEBUG) then
 	_G.old_require = _G.old_require or require
 	require = function(file)
-		-- Hand back what the script returns, as require does: modules like chat_completion use it
+		-- Hand back what the script returns, as require does: modules like chat_text use it
 		return dofile(file:gsub("%.", "/") .. ".lua")
 	end
 elseif (_G.old_require ~= nil) then
@@ -103,7 +103,7 @@ local function requireFeature(name)
 		end
 	end
 end
-if (not is_mobile() and get_desktop_chat_tabs) then
+if (not is_mobile() and get_chat_commands) then
 	requireFeature("system.chat_desktop")
 end
 requireFeature("system.betterghost")

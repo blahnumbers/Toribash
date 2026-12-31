@@ -797,21 +797,28 @@ function Bounty:displayBountyAdd(viewElement)
 					if (string.len(bountyAddData.claimtext[1]) > 0) then
 						bountyPrice = bountyPrice + 2000
 					end
-					show_dialog_box(BOUNTY_ADD_ACTION,
+					local dialogShown = show_dialog_box(BOUNTY_ADD_ACTION,
 						TB_MENU_LOCALIZED.BOUNTYCONFIRM1 .. " " .. bountyAddData.amount[1] .. " " .. TB_MENU_LOCALIZED.WORDTC .. " " .. TB_MENU_LOCALIZED.BOUNTYCONFIRM2 .. " " .. bountyAddData.name[1] .. "?" .. (string.len(bountyAddData.claimtext[1]) > 0 and ("\n\n^33" .. TB_MENU_LOCALIZED.MARKETYOUWILLBECHARGED .. " " .. bountyPrice .. " " .. TB_MENU_LOCALIZED.WORDTORICREDITS .. ".") or ''),
 						bountyAddData.name[1] .. ";" .. bountyAddData.amount[1] .. ";" .. bountyAddData.text[1] .. ";" .. bountyAddData.claimtext[1],
 						true)
 					loadingMark:kill(true)
 					TBMenu:displayLoadingMarkSmall(loadingMark, TB_MENU_LOCALIZED.NETWORKLOADING)
 
-					overlay:addMouseMoveHandler(function(x)
-							if (x < WIN_W / 2) then
-								overlay:kill()
-								Request:cancelCurrentRequest()
-							else
-								overlay:addMouseHandlers(nil, nil, function() end)
-							end
-						end)
+					if (not dialogShown) then
+						-- Dialog refused (another box is open): cancel like a
+						-- rejected box so the request cannot stall the queue.
+						overlay:kill()
+						Request:cancelCurrentRequest()
+					else
+						add_hook("confirm_box_result", "tbMenuBountyAddRequest_confirm", function(actionIndex, accepted)
+								if (actionIndex ~= BOUNTY_ADD_ACTION) then return end
+								remove_hook("confirm_box_result", "tbMenuBountyAddRequest_confirm")
+								if (not accepted) then
+									overlay:kill()
+									Request:cancelCurrentRequest()
+								end
+							end)
+					end
 				end, "tbMenuBountyAddRequest", function()
 					overlay:kill(true)
 					local reload = false

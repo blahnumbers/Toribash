@@ -3195,7 +3195,9 @@ function UIElement.keyboardHooks()
 		end)
 	add_hook("key_up", "__uiManager", function(key)
 			if (TB_MENU_INPUT_ISACTIVE == true) then
-				return UIElement.handleKeyUp(key)
+				-- Not a tail call: the client wouldn't see that Enter in the chat came from here
+				local handled = UIElement.handleKeyUp(key)
+				return handled
 			end
 		end)
 	add_hook("text_input", "__uiManager", function(input)
@@ -3613,6 +3615,10 @@ local drawTextNew = function(str, xPos, yPos, angle, scale, font, shadow, color,
 	if (shadow and col2[4] > 0) then
 		local offset = shadowOffset or shadow / 2
 		shadowFontId = shadowFontId or generate_font(font, 1, shadow)
+		if (shadowFontId == nil or shadowFontId < 0) then
+			-- generate_font() failed (-1): draw the shadow with the base font
+			shadowFontId = font
+		end
 		shadowIntensity = shadowIntensity or 0
 		setColor(col2[1], col2[2], col2[3], col2[4])
 		drawText(str, xPos - offset, yPos - offset, angle, scale, shadowFontId)
