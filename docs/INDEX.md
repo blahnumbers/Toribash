@@ -16,7 +16,7 @@ New to Toribash development? Start here:
 
 Start with the **[Agent Guide](AGENT_GUIDE.md)**: where scripts go
 (`data/script/<name>.lua`, loaded via `/ls <name>.lua` or the Scripts
-menu), Lua 5.1 sandbox rules, lifecycle/cleanup, and a minimal
+menu), LuaJIT 2.1 (Lua 5.1 mode) sandbox rules, lifecycle/cleanup, and a minimal
 copy-paste example. New scripts should prefer the
 **`toriui/ui.lua` facade** (`UI.scope(...)` with `panel`/`label`/
 `button`/`textInput`/`toggle`/`slider`/`dropdown`/`list` plus `modal`/

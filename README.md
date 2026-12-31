@@ -134,7 +134,7 @@ The modern UI framework built around the `UIElement` class provides:
 ### Script Requirements
 
 Most Lua scripts in `script/` require Toribash game runtime (custom Lua environment with game APIs).
-Toribash uses Lua version 5.1 for compatibility reasons, so keep this in mind when using default Lua functionality.
+Toribash embeds LuaJIT 2.1 in Lua 5.1 compatibility mode, so keep Lua 5.1 syntax and behavior in mind when using default Lua functionality.
 
 ### Common Global APIs
 
