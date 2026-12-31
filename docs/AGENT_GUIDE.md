@@ -14,8 +14,12 @@ For the full low-level reference see [UIELEMENT.md](UIELEMENT.md) and
   `/ls <name>.lua`, or — in dev/test builds — the `--script <name>.lua`
   flag (see `tests/lua/README.md`). Reloading with `/ls <name>.lua`
   unloads the previous copy of a script first.
-- **Language:** Lua 5.1. No `goto`, no integer division, no bitwise
-  operators; varargs use the legacy `arg` table inside hook callbacks.
+- **Language:** LuaJIT 2.1 in Lua 5.1 compatibility mode. Write Lua 5.1
+  syntax: no `goto`, integer division or Lua 5.3 bitwise operators in
+  shipped scripts. Use the `bit` library for bit operations. Varargs use
+  `...`; the old implicit `arg` table is not available. LuaJIT rejects
+  unknown string escapes such as `"\;"`, and `math.random` uses
+  LuaJIT's PRNG, so seeded sequences differ from PUC Lua 5.1.
 - **Launch arguments:** text after the filename in `/ls <name>.lua args`
   is available as the global string `ARG` (the legacy `parse_file` path
   sets `ARG1` instead). Treat both as possibly `nil`/empty:
@@ -24,7 +28,12 @@ For the full low-level reference see [UIELEMENT.md](UIELEMENT.md) and
 - **Sandbox restrictions** (enforced at Lua startup):
   - `os.execute`, `io.popen`, `os.exit`, `os.getenv`, `os.remove`,
     `os.rename`, `os.setlocale` and `package.loadlib` are removed;
-    `package.cpath` is emptied, so no C modules can be loaded.
+    `package.cpath` is emptied, so no C modules can be loaded. The
+    `debug`, `ffi` and JIT control/introspection libraries (`jit`,
+    `jit.util`, `jit.opt`, `jit.profile`) are not exposed.
+  - All script loaders (`load`, `loadstring`, `loadfile`, `dofile`,
+    `require` and startup/engine loading) accept source only; precompiled
+    bytecode is refused.
   - `io.open(filename, mode, datadir)` resolves relative to
     `data/script/` by default; pass a truthy third argument to resolve
     relative to the game directory. Paths containing `../`, the login
@@ -443,7 +452,7 @@ command-opened palette using these calls.
 
 ## Native API
 
-Native C++ functions available to Lua 5.1 scripts are listed in
+Native C++ functions available to LuaJIT 2.1 scripts are listed in
 [NATIVE_API.md](NATIVE_API.md) (generated from `src/lua_wrapper.cpp` /
 `src/lua_util.cpp`; regenerate with `python3 src/gen_lua_api.py` or
 `make lua-api-docs`). Test-only natives are conditional (`#ifdef TB_TESTS`)
