@@ -17,9 +17,16 @@ For the full low-level reference see [UIELEMENT.md](UIELEMENT.md) and
 - **Language:** LuaJIT 2.1 in Lua 5.1 compatibility mode. Write Lua 5.1
   syntax: no `goto`, integer division or Lua 5.3 bitwise operators in
   shipped scripts. Use the `bit` library for bit operations. Varargs use
-  `...`; the old implicit `arg` table is not available. LuaJIT rejects
-  unknown string escapes such as `"\;"`, and `math.random` uses
-  LuaJIT's PRNG, so seeded sequences differ from PUC Lua 5.1.
+  `...`; the old implicit `arg` table is not available. String escapes
+  follow Lua 5.1: unknown escapes keep the character (so `"\;"` is `";"`
+  and `"\x41"` is `"x41"`); `\x`, `\u{}` and `\z` are not escapes.
+  `math.random` uses LuaJIT's PRNG, so seeded sequences differ from PUC
+  Lua 5.1; its argument handling still matches Lua 5.1.
+- **Runtime differences:** `#t` and `unpack(t)` stop at the first nil
+  gap, so `{1, nil, 3}` has length 1 (Lua 5.1 reported 3); pass explicit
+  bounds to `unpack` when a table may have holes. Tail calls are
+  disabled, so a very long `return f()` chain can overflow the stack
+  (about 100,000 deep fails); use a loop instead.
 - **Launch arguments:** text after the filename in `/ls <name>.lua args`
   is available as the global string `ARG` (the legacy `parse_file` path
   sets `ARG1` instead). Treat both as possibly `nil`/empty:
